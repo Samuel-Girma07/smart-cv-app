@@ -1,0 +1,286 @@
+"use client";
+
+import { useState } from "react";
+import { motion } from "framer-motion";
+import {
+  Wand2,
+  Target,
+  PenLine,
+  LayoutTemplate,
+  ArrowLeft,
+  Send,
+} from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Textarea } from "@/components/ui/textarea";
+import { Input } from "@/components/ui/input";
+import { useCVBuilderStore, type ActionType } from "@/lib/cv-store";
+
+interface ActionCard {
+  id: ActionType;
+  title: string;
+  subtitle: string;
+  description: string;
+  icon: React.ReactNode;
+  color: string;
+  hoverBg: string;
+  iconBg: string;
+  borderHover: string;
+}
+
+const cards: ActionCard[] = [
+  {
+    id: "rewrite",
+    title: "Rewrite Entire CV",
+    subtitle: "Full AI Enhancement",
+    description:
+      "Comprehensively enhance and professionalize all content, restructure sections, and optimize for ATS compliance.",
+    icon: <Wand2 className="w-6 h-6" />,
+    color: "text-violet-600 dark:text-violet-400",
+    hoverBg: "hover:bg-violet-500/5",
+    iconBg: "bg-violet-500/10",
+    borderHover: "hover:border-violet-500/50",
+  },
+  {
+    id: "target-job",
+    title: "Target Specific Job",
+    subtitle: "Job-Tailored CV",
+    description:
+      "Paste a job description and let the AI tailor your entire CV to match the role requirements and keywords.",
+    icon: <Target className="w-6 h-6" />,
+    color: "text-amber-600 dark:text-amber-400",
+    hoverBg: "hover:bg-amber-500/5",
+    iconBg: "bg-amber-500/10",
+    borderHover: "hover:border-amber-500/50",
+  },
+  {
+    id: "edit-sections",
+    title: "Edit Specific Sections",
+    subtitle: "Surgical Edits",
+    description:
+      "Make targeted changes to specific parts of your CV — shorten summaries, add new roles, or refine bullet points.",
+    icon: <PenLine className="w-6 h-6" />,
+    color: "text-cyan-600 dark:text-cyan-400",
+    hoverBg: "hover:bg-cyan-500/5",
+    iconBg: "bg-cyan-500/10",
+    borderHover: "hover:border-cyan-500/50",
+  },
+  {
+    id: "format-only",
+    title: "Just Format, Don't Rewrite",
+    subtitle: "Format Only",
+    description:
+      "Extract your exact text without modification and apply it to a professional template as-is.",
+    icon: <LayoutTemplate className="w-6 h-6" />,
+    color: "text-rose-600 dark:text-rose-400",
+    hoverBg: "hover:bg-rose-500/5",
+    iconBg: "bg-rose-500/10",
+    borderHover: "hover:border-rose-500/50",
+  },
+];
+
+const containerVariants = {
+  hidden: { opacity: 0 },
+  visible: {
+    opacity: 1,
+    transition: { staggerChildren: 0.1, delayChildren: 0.1 },
+  },
+};
+
+const cardVariants = {
+  hidden: { opacity: 0, y: 30, scale: 0.95 },
+  visible: {
+    opacity: 1,
+    y: 0,
+    scale: 1,
+    transition: { duration: 0.5, ease: "easeOut" },
+  },
+};
+
+export function ActionCards() {
+  const {
+    setActionType,
+    setStage,
+    jobDescription,
+    setJobDescription,
+    editInstruction,
+    setEditInstruction,
+  } = useCVBuilderStore();
+  const [selectedCard, setSelectedCard] = useState<ActionType | null>(null);
+  const [showInput, setShowInput] = useState(false);
+
+  const handleCardSelect = (card: ActionCard) => {
+    setSelectedCard(card.id);
+
+    if (card.id === "target-job" || card.id === "edit-sections") {
+      setShowInput(true);
+    } else {
+      setActionType(card.id);
+      setStage("workspace");
+    }
+  };
+
+  const handleProceed = () => {
+    if (selectedCard) {
+      setActionType(selectedCard);
+      setStage("workspace");
+    }
+  };
+
+  return (
+    <div className="min-h-screen flex flex-col items-center justify-center px-4 py-12 bg-background">
+      {/* Header */}
+      <motion.div
+        initial={{ opacity: 0, y: -10 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.4 }}
+        className="flex items-center gap-3 mb-6 self-start max-w-4xl w-full"
+      >
+        <Button
+          variant="ghost"
+          size="sm"
+          onClick={() => setStage("dashboard")}
+          className="text-muted-foreground hover:text-foreground"
+        >
+          <ArrowLeft className="w-4 h-4 mr-1" />
+          Back
+        </Button>
+      </motion.div>
+
+      <motion.div
+        initial={{ opacity: 0, y: 20 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.5, ease: "easeOut" }}
+        className="text-center mb-10 max-w-xl"
+      >
+        <h2 className="text-3xl font-bold tracking-tight text-foreground mb-3">
+          How would you like to improve your CV?
+        </h2>
+        <p className="text-muted-foreground">
+          Choose an action and our AI will guide you through the process.
+        </p>
+      </motion.div>
+
+      {/* Cards Grid */}
+      <motion.div
+        variants={containerVariants}
+        initial="hidden"
+        animate="visible"
+        className="grid sm:grid-cols-2 gap-4 w-full max-w-4xl mb-8"
+      >
+        {cards.map((card) => (
+          <motion.button
+            key={card.id}
+            variants={cardVariants}
+            onClick={() => handleCardSelect(card)}
+            className={`group relative text-left rounded-2xl border p-6 transition-all duration-300 ${card.hoverBg} ${card.borderHover} ${
+              selectedCard === card.id
+                ? `border-current ${card.hoverBg.replace("hover:", "")} ring-2 ring-current/20`
+                : "border-border"
+            }`}
+          >
+            <div className="flex items-start gap-4">
+              <div
+                className={`w-12 h-12 rounded-xl ${card.iconBg} flex items-center justify-center shrink-0 ${card.color} transition-transform duration-300 group-hover:scale-110`}
+              >
+                {card.icon}
+              </div>
+              <div className="flex-1 min-w-0">
+                <h3 className="font-semibold text-foreground text-base mb-0.5">
+                  {card.title}
+                </h3>
+                <p
+                  className={`text-xs font-medium ${card.color} mb-2`}
+                >
+                  {card.subtitle}
+                </p>
+                <p className="text-sm text-muted-foreground leading-relaxed">
+                  {card.description}
+                </p>
+              </div>
+            </div>
+            {selectedCard === card.id && (
+              <motion.div
+                initial={{ scale: 0 }}
+                animate={{ scale: 1 }}
+                className={`absolute top-3 right-3 w-6 h-6 rounded-full ${card.iconBg} ${card.color} flex items-center justify-center`}
+              >
+                <svg
+                  className="w-3.5 h-3.5"
+                  fill="none"
+                  viewBox="0 0 24 24"
+                  stroke="currentColor"
+                  strokeWidth={3}
+                >
+                  <path
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    d="M5 13l4 4L19 7"
+                  />
+                </svg>
+              </motion.div>
+            )}
+          </motion.button>
+        ))}
+      </motion.div>
+
+      {/* Conditional Input Areas */}
+      {showInput && selectedCard === "target-job" && (
+        <motion.div
+          initial={{ opacity: 0, y: 10 }}
+          animate={{ opacity: 1, y: 0 }}
+          className="w-full max-w-4xl mb-6"
+        >
+          <div className="rounded-xl border border-amber-500/30 bg-amber-500/5 p-5">
+            <label className="text-sm font-medium text-foreground mb-2 block">
+              Paste the Job Description
+            </label>
+            <Textarea
+              value={jobDescription}
+              onChange={(e) => setJobDescription(e.target.value)}
+              placeholder="Paste the full job description here..."
+              className="min-h-[140px] bg-background border-border resize-none"
+            />
+          </div>
+        </motion.div>
+      )}
+
+      {showInput && selectedCard === "edit-sections" && (
+        <motion.div
+          initial={{ opacity: 0, y: 10 }}
+          animate={{ opacity: 1, y: 0 }}
+          className="w-full max-w-4xl mb-6"
+        >
+          <div className="rounded-xl border border-cyan-500/30 bg-cyan-500/5 p-5">
+            <label className="text-sm font-medium text-foreground mb-2 block">
+              What would you like to change?
+            </label>
+            <Input
+              value={editInstruction}
+              onChange={(e) => setEditInstruction(e.target.value)}
+              placeholder='e.g., "Make my summary shorter" or "Add my new role at Google"'
+              className="bg-background border-border"
+            />
+          </div>
+        </motion.div>
+      )}
+
+      {/* Proceed Button */}
+      {selectedCard && (
+        <motion.div
+          initial={{ opacity: 0, y: 10 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ delay: 0.2 }}
+        >
+          <Button
+            size="lg"
+            onClick={handleProceed}
+            className="bg-emerald-600 hover:bg-emerald-700 text-white px-8 py-6 text-base rounded-xl shadow-lg shadow-emerald-500/20 transition-all duration-300"
+          >
+            Start with AI
+            <Send className="w-5 h-5 ml-2" />
+          </Button>
+        </motion.div>
+      )}
+    </div>
+  );
+}
