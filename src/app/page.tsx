@@ -1,61 +1,41 @@
 "use client";
 
-import { AnimatePresence, motion } from "framer-motion";
 import { useCVBuilderStore } from "@/lib/cv-store";
-import { Dashboard } from "@/components/cv-builder/dashboard";
-import { ActionCards } from "@/components/cv-builder/action-cards";
-import { SplitWorkspace } from "@/components/cv-builder/split-workspace";
+import dynamic from "next/dynamic";
 
-const pageVariants = {
-  initial: { opacity: 0, x: 20 },
-  animate: { opacity: 1, x: 0 },
-  exit: { opacity: 0, x: -20 },
-};
+// Lightweight loading component
+function StageLoader() {
+  return (
+    <div className="min-h-screen flex items-center justify-center bg-background">
+      <div className="flex flex-col items-center gap-4">
+        <div className="w-10 h-10 border-2 border-emerald-500 border-t-transparent rounded-full animate-spin" />
+        <p className="text-muted-foreground text-sm">Loading...</p>
+      </div>
+    </div>
+  );
+}
+
+// Dynamic imports for heavy components - SSR disabled to reduce bundle
+const Dashboard = dynamic(
+  () => import("@/components/cv-builder/dashboard").then((m) => ({ default: m.Dashboard })),
+  { ssr: false, loading: () => <StageLoader /> }
+);
+
+const ActionCards = dynamic(
+  () => import("@/components/cv-builder/action-cards").then((m) => ({ default: m.ActionCards })),
+  { ssr: false, loading: () => <StageLoader /> }
+);
+
+const SplitWorkspace = dynamic(
+  () => import("@/components/cv-builder/split-workspace").then((m) => ({ default: m.SplitWorkspace })),
+  { ssr: false, loading: () => <StageLoader /> }
+);
 
 export default function Home() {
   const { stage } = useCVBuilderStore();
 
-  return (
-    <main className="min-h-screen bg-background">
-      <AnimatePresence mode="wait">
-        {stage === "dashboard" && (
-          <motion.div
-            key="dashboard"
-            variants={pageVariants}
-            initial="initial"
-            animate="animate"
-            exit="exit"
-            transition={{ duration: 0.35, ease: "easeInOut" }}
-          >
-            <Dashboard />
-          </motion.div>
-        )}
-        {stage === "actions" && (
-          <motion.div
-            key="actions"
-            variants={pageVariants}
-            initial="initial"
-            animate="animate"
-            exit="exit"
-            transition={{ duration: 0.35, ease: "easeInOut" }}
-          >
-            <ActionCards />
-          </motion.div>
-        )}
-        {stage === "workspace" && (
-          <motion.div
-            key="workspace"
-            variants={pageVariants}
-            initial="initial"
-            animate="animate"
-            exit="exit"
-            transition={{ duration: 0.35, ease: "easeInOut" }}
-            className="h-screen"
-          >
-            <SplitWorkspace />
-          </motion.div>
-        )}
-      </AnimatePresence>
-    </main>
-  );
+  if (stage === "dashboard") return <Dashboard />;
+  if (stage === "actions") return <ActionCards />;
+  if (stage === "workspace") return <SplitWorkspace />;
+  return <Dashboard />;
 }

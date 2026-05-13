@@ -4,6 +4,5 @@
 - Environments: .env.local, .env
 
 ✓ Starting...
-✓ Ready in 995ms
- GET / 200 in 3.2s (compile: 2.9s, render: 339ms)
- POST /api/chat 200 in 690ms (compile: 78ms, render: 612ms)
+✓ Ready in 1001ms
+ GET / 200 in 3.1s (compile: 2.9s, render: 233ms)

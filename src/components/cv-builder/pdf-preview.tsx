@@ -4,10 +4,7 @@ import { useEffect, useState, useRef, useCallback } from "react";
 import { Download, FileText, Loader2, AlertCircle, Code } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useCVBuilderStore } from "@/lib/cv-store";
-import {
-  compileTypstToPDFUrl,
-  generatePDFFromTypst,
-} from "@/lib/typst-compiler";
+import { extractTypstCode, compileTypstToPDFUrl } from "@/lib/typst-compiler";
 
 export function PDFPreview() {
   const { currentTypstCode, pdfBlobUrl, setPdfBlobUrl } = useCVBuilderStore();
@@ -26,7 +23,6 @@ export function PDFPreview() {
     try {
       const url = await compileTypstToPDFUrl(currentTypstCode);
       if (url) {
-        // Clean up previous object URL
         if (objectUrlRef.current) {
           URL.revokeObjectURL(objectUrlRef.current);
         }
@@ -43,7 +39,6 @@ export function PDFPreview() {
     }
   }, [currentTypstCode, setPdfBlobUrl]);
 
-  // Debounced compilation on Typst code changes
   useEffect(() => {
     if (!currentTypstCode) return;
 
@@ -53,7 +48,7 @@ export function PDFPreview() {
 
     compileTimeoutRef.current = setTimeout(() => {
       compilePDF();
-    }, 800);
+    }, 1000);
 
     return () => {
       if (compileTimeoutRef.current) {
@@ -62,7 +57,6 @@ export function PDFPreview() {
     };
   }, [currentTypstCode, compilePDF]);
 
-  // Cleanup object URLs on unmount
   useEffect(() => {
     return () => {
       if (objectUrlRef.current) {
@@ -71,11 +65,12 @@ export function PDFPreview() {
     };
   }, []);
 
-  const handleDownload = () => {
+  const handleDownload = async () => {
     if (!currentTypstCode) return;
 
     try {
-      const doc = generatePDFFromTypst(currentTypstCode);
+      const { generatePDFFromTypst } = await import("@/lib/typst-compiler");
+      const doc = await generatePDFFromTypst(currentTypstCode);
       doc.save("professional-cv.pdf");
     } catch (err) {
       console.error("Download error:", err);

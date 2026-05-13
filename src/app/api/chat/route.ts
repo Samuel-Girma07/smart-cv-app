@@ -1,151 +1,78 @@
 import { NextRequest, NextResponse } from "next/server";
-import ZAI from "z-ai-web-dev-sdk";
+import fs from "fs";
+import path from "path";
+import os from "os";
+
+function readConfigSync() {
+  const homeDir = os.homedir();
+  const configPaths = [
+    path.join(process.cwd(), ".z-ai-config"),
+    path.join(homeDir, ".z-ai-config"),
+    "/etc/.z-ai-config",
+  ];
+  for (const filePath of configPaths) {
+    try {
+      const configStr = fs.readFileSync(filePath, "utf-8");
+      const config = JSON.parse(configStr);
+      if (config.baseUrl && config.apiKey) return config;
+    } catch { /* continue */ }
+  }
+  return { baseUrl: "", apiKey: "" };
+}
+
+const config = readConfigSync();
 
 export async function POST(req: NextRequest) {
   try {
     const { messages, systemPrompt } = await req.json();
-
-    let zai: InstanceType<typeof ZAI>;
-    try {
-      zai = await ZAI.create();
-    } catch {
-      return NextResponse.json(
-        { error: "Failed to initialize AI service. Please try again." },
-        { status: 500 }
-      );
+    if (!messages || messages.length === 0) {
+      return NextResponse.json({ error: "No messages" }, { status: 400 });
+    }
+    if (!config.baseUrl) {
+      return NextResponse.json({ error: "AI not configured" }, { status: 500 });
     }
 
-    // Build the full messages array with system prompt
     const fullMessages = [
-      { role: "system" as const, content: systemPrompt },
-      ...(messages || []).map((msg: { role: string; content: string }) => ({
-        role: msg.role === "assistant" ? ("assistant" as const) : ("user" as const),
+      { role: "system", content: systemPrompt },
+      ...messages.map((msg: { role: string; content: string }) => ({
+        role: msg.role === "assistant" ? "assistant" : "user",
         content: msg.content,
       })),
     ];
 
-    const lastMessage = messages?.[messages.length - 1]?.content;
-    if (!lastMessage) {
-      return NextResponse.json(
-        { error: "No message provided" },
-        { status: 400 }
-      );
+    const headers: Record<string, string> = {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${config.apiKey}`,
+      "X-Z-AI-From": "Z",
+    };
+    if (config.chatId) headers["X-Chat-Id"] = config.chatId;
+    if (config.userId) headers["X-User-Id"] = config.userId;
+    if (config.token) headers["X-Token"] = config.token;
+
+    // Use non-streaming mode to avoid memory issues
+    const response = await fetch(`${config.baseUrl}/chat/completions`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({
+        messages: fullMessages,
+        stream: false,
+        thinking: { type: "disabled" },
+      }),
+    });
+
+    if (!response.ok) {
+      const errorBody = await response.text();
+      return NextResponse.json({ error: `AI API error: ${response.status}` }, { status: 500 });
     }
 
-    const response = await zai.chat.completions.create({
-      messages: fullMessages,
-      stream: true,
-    });
+    const result = await response.json();
+    const text = result.choices?.[0]?.message?.content || "";
 
-    const encoder = new TextEncoder();
-    const stream = new ReadableStream({
-      async start(controller) {
-        try {
-          // Handle both streaming and non-streaming responses
-          if (response && typeof response === "object") {
-            // Check if it's a readable stream (Web API)
-            if ("getReader" in response) {
-              const reader = (response as ReadableStream<Uint8Array>).getReader();
-              const decoder = new TextDecoder();
-
-              while (true) {
-                const { done, value } = await reader.read();
-                if (done) break;
-
-                const chunk = decoder.decode(value, { stream: true });
-                // Parse SSE format from the upstream
-                const lines = chunk.split("\n");
-                for (const line of lines) {
-                  if (line.startsWith("data: ")) {
-                    const data = line.slice(6).trim();
-                    if (data === "[DONE]") {
-                      controller.enqueue(
-                        encoder.encode(`data: [DONE]\n\n`)
-                      );
-                      continue;
-                    }
-                    try {
-                      const parsed = JSON.parse(data);
-                      const text =
-                        parsed.choices?.[0]?.delta?.content ||
-                        parsed.choices?.[0]?.message?.content ||
-                        "";
-                      if (text) {
-                        controller.enqueue(
-                          encoder.encode(`data: ${JSON.stringify({ text })}\n\n`)
-                        );
-                      }
-                    } catch {
-                      // Try to pass raw text if it's not JSON
-                      if (data && data !== "[DONE]") {
-                        controller.enqueue(
-                          encoder.encode(`data: ${JSON.stringify({ text: data })}\n\n`)
-                        );
-                      }
-                    }
-                  }
-                }
-              }
-            } else if (typeof response === "string") {
-              // Direct string response
-              controller.enqueue(
-                encoder.encode(
-                  `data: ${JSON.stringify({ text: response })}\n\n`
-                )
-              );
-            } else if (Array.isArray(response)) {
-              // Array of chunks
-              for (const chunk of response) {
-                const text =
-                  typeof chunk === "string"
-                    ? chunk
-                    : chunk.choices?.[0]?.delta?.content ||
-                      chunk.choices?.[0]?.message?.content ||
-                      "";
-                if (text) {
-                  controller.enqueue(
-                    encoder.encode(`data: ${JSON.stringify({ text })}\n\n`)
-                  );
-                }
-              }
-            } else {
-              // Single object response
-              const text =
-                response.choices?.[0]?.message?.content ||
-                response.content ||
-                JSON.stringify(response);
-              controller.enqueue(
-                encoder.encode(
-                  `data: ${JSON.stringify({ text })}\n\n`
-                )
-              );
-            }
-          }
-          controller.enqueue(encoder.encode(`data: [DONE]\n\n`));
-          controller.close();
-        } catch (error) {
-          console.error("Streaming error:", error);
-          controller.enqueue(
-            encoder.encode(
-              `data: ${JSON.stringify({ error: "Stream interrupted" })}\n\n`
-            )
-          );
-          controller.close();
-        }
-      },
-    });
-
-    return new Response(stream, {
-      headers: {
-        "Content-Type": "text/event-stream",
-        "Cache-Control": "no-cache",
-        Connection: "keep-alive",
-      },
-    });
+    // Return as simple JSON - the client will handle the display
+    return NextResponse.json({ text });
   } catch (error: unknown) {
     console.error("Chat API error:", error);
-    const message =
-      error instanceof Error ? error.message : "Internal server error";
+    const message = error instanceof Error ? error.message : "Internal server error";
     return NextResponse.json({ error: message }, { status: 500 });
   }
 }

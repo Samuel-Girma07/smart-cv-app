@@ -7,7 +7,10 @@ const nextConfig: NextConfig = {
   },
   reactStrictMode: false,
   turbopack: {},
-  serverExternalPackages: ["@myriaddreamin/typst-ts-web-compiler"],
+  serverExternalPackages: [
+    "@myriaddreamin/typst-ts-web-compiler",
+    "z-ai-web-dev-sdk",
+  ],
 };
 
 export default nextConfig;

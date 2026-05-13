@@ -15,7 +15,7 @@ import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { useCVBuilderStore, type ChatMessage } from "@/lib/cv-store";
 import { buildSystemPrompt, getInitialMessage } from "@/lib/gemini-prompts";
-import { extractTypstCode } from "@/lib/typst-compiler";
+import { extractTypstCode } from "@/lib/typst-utils";
 
 function MessageContent({ content }: { content: string }) {
   const [copied, setCopied] = useState(false);
@@ -162,51 +162,15 @@ export function ChatInterface() {
         throw new Error(`API error: ${response.status}`);
       }
 
-      const reader = response.body?.getReader();
-      const decoder = new TextDecoder();
-      let fullContent = "";
+      const result = await response.json();
+      const fullContent = result.text || result.error || "No response received";
 
-      if (reader) {
-        while (true) {
-          const { done, value } = await reader.read();
-          if (done) break;
+      updateLastAssistantMessage(fullContent);
 
-          const chunk = decoder.decode(value, { stream: true });
-          const lines = chunk.split("\n");
-
-          for (const line of lines) {
-            if (line.startsWith("data: ")) {
-              const data = line.slice(6);
-              if (data === "[DONE]") continue;
-
-              try {
-                const parsed = JSON.parse(data);
-                if (parsed.text) {
-                  fullContent += parsed.text;
-                  updateLastAssistantMessage(fullContent);
-
-                  // Check for Typst code and update preview
-                  const typstCode = extractTypstCode(fullContent);
-                  if (typstCode) {
-                    setCurrentTypstCode(typstCode);
-                  }
-                }
-                if (parsed.error) {
-                  fullContent += `\n\n⚠️ Error: ${parsed.error}`;
-                  updateLastAssistantMessage(fullContent);
-                }
-              } catch {
-                // Skip invalid JSON
-              }
-            }
-          }
-        }
-      }
-
-      // Final Typst code extraction
-      const finalTypstCode = extractTypstCode(fullContent);
-      if (finalTypstCode) {
-        setCurrentTypstCode(finalTypstCode);
+      // Check for Typst code and update preview
+      const typstCode = extractTypstCode(fullContent);
+      if (typstCode) {
+        setCurrentTypstCode(typstCode);
       }
     } catch (error) {
       console.error("Chat error:", error);
