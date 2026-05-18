@@ -14,8 +14,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { useCVBuilderStore, type ChatMessage } from "@/lib/cv-store";
-import { buildSystemPrompt, getInitialMessage } from "@/lib/gemini-prompts";
-import { extractTypstCode } from "@/lib/typst-utils";
+import { buildSystemPrompt, getInitialMessage, extractCVDataFromResponse } from "@/lib/gemini-prompts";
 
 function MessageContent({ content }: { content: string }) {
   const [copied, setCopied] = useState(false);
@@ -85,7 +84,7 @@ export function ChatInterface() {
     referenceCvText,
     jobDescription,
     editInstruction,
-    setCurrentTypstCode,
+    setCurrentCVData,
   } = useCVBuilderStore();
 
   const [inputValue, setInputValue] = useState("");
@@ -220,7 +219,6 @@ export function ChatInterface() {
           }
         }
 
-        // If no content was streamed, check for the full response
         if (!fullContent) {
           updateLastAssistantMessage("No response received from AI. Please try again.");
         }
@@ -231,18 +229,17 @@ export function ChatInterface() {
         updateLastAssistantMessage(fullContent);
       }
 
-      // Check for Typst code and update preview
+      // Extract CV data from the AI response and update preview
       const finalContent = useCVBuilderStore.getState().chatMessages;
       const lastAssistant = [...finalContent].reverse().find((m) => m.role === "assistant");
       if (lastAssistant?.content) {
-        const typstCode = extractTypstCode(lastAssistant.content);
-        if (typstCode) {
-          setCurrentTypstCode(typstCode);
+        const cvData = extractCVDataFromResponse(lastAssistant.content);
+        if (cvData) {
+          setCurrentCVData(cvData);
         }
       }
     } catch (error) {
       if (error instanceof Error && error.name === "AbortError") {
-        // Request was cancelled, don't show error
         return;
       }
       console.error("Chat error:", error);

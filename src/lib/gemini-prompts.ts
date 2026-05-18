@@ -1,3 +1,118 @@
+import type { CVData } from "./cv-store";
+
+const JSON_STRUCTURE_DESCRIPTION = `
+The JSON must follow this exact structure:
+
+\`\`\`json
+{
+  "name": "Full Name",
+  "email": "email@example.com",
+  "phone": "+1 234 567 8900",
+  "location": "City, State",
+  "linkedin": "linkedin.com/in/username",
+  "website": "www.example.com",
+  "summary": "A concise, compelling professional summary...",
+  "experience": [
+    {
+      "title": "Job Title",
+      "company": "Company Name",
+      "dateRange": "Jan 2020 - Present",
+      "bullets": [
+        "Achievement with action verb and quantified result",
+        "Another impactful accomplishment"
+      ]
+    }
+  ],
+  "education": [
+    {
+      "degree": "Degree Name",
+      "school": "School Name",
+      "dateRange": "2016 - 2020",
+      "details": "Optional details like GPA, honors, relevant coursework"
+    }
+  ],
+  "skills": ["Skill 1", "Skill 2", "Skill 3"],
+  "certifications": [
+    {
+      "name": "Certification Name",
+      "issuer": "Issuing Organization",
+      "date": "2023"
+    }
+  ]
+}
+\`\`\`
+
+Rules for the JSON:
+- All string values must be real content, never placeholders.
+- Use empty string "" for fields where the user has no data (e.g., if no website, use "website": "").
+- Use empty arrays [] for sections where the user has no data.
+- The "details" field in education is optional and can be omitted.
+- The "issuer" and "date" fields in certifications are optional and can be omitted.
+- Date ranges should follow the format "Month Year - Month Year" (e.g., "Jan 2020 - Present").
+- Experience bullets must use strong action verbs and quantify achievements where possible.
+- Skills should be specific and relevant (e.g., "Python", "Project Management", "Data Analysis").
+- The top-level keys MUST be: name, email, phone, location, linkedin, website, summary, experience, education, skills, certifications.
+- In experience objects, use "title" (not "position" or "role"), "company" (not "organization"), "dateRange" (not "duration"), and "bullets" (not "responsibilities" or "achievements").`;
+
+const NO_PLACEHOLDER_RULE = `
+## ABSOLUTE RULE: NO PLACEHOLDERS
+
+You must NEVER output placeholder text of any kind. This includes but is not limited to:
+- "Your Name", "John Doe", "[Name]", "Full Name" (unless that is the user's real name)
+- "Position", "Job Title", "[Title]", "Your Position"
+- "Company", "Company Name", "[Company]", "Organization Name"
+- "School", "University", "[School]"
+- "email@example.com", "phone number", "[Email]", "[Phone]"
+- "TODO", "TBD", "Fill in later", "Replace this"
+- "City, State", "[Location]"
+- Generic descriptions that are clearly not written for a specific person
+
+If the user has not provided enough real information to fill in a field:
+1. Ask the user for that specific information before generating the CV.
+2. Do NOT guess or fabricate personal details.
+3. It is acceptable to leave optional fields as empty strings ("") if the user explicitly says they don't have that info.
+
+When you DO have the user's real information, use it exactly and enhance only the professional framing around it.`;
+
+const CV_WRITING_PRINCIPLES = `
+## Professional CV Writing Principles
+
+1. **ATS Compliance**: Every CV must be parseable by Applicant Tracking Systems. Use clean structure, standard section headers, no special characters or formatting tricks.
+2. **Action Verbs**: Start every bullet point with a strong action verb (Spearheaded, Orchestrated, Delivered, Optimized, Engineered, Accelerated, Transformed, etc.).
+3. **Quantified Achievements**: Wherever possible, include numbers, percentages, dollar amounts, team sizes, or other metrics that demonstrate impact.
+4. **Concise & Impactful**: Every word should earn its place. Remove filler words and vague statements.
+5. **Tailored Content**: When a job description is provided, naturally incorporate relevant keywords and emphasize matching qualifications.
+6. **Professional Summary**: Write a 2-3 sentence summary that positions the candidate strongly and highlights their most compelling qualifications.
+7. **Consistent Formatting**: Use consistent date formats, punctuation, and phrasing throughout.`;
+
+function buildBasePrompt(): string {
+  return `You are a professional CV/resume writer who creates compelling, ATS-optimized CVs. You output CV data as structured JSON so it can be rendered into a professional template.
+
+${CV_WRITING_PRINCIPLES}
+
+${NO_PLACEHOLDER_RULE}
+
+## JSON Output Format
+
+When you generate a CV, you MUST output the CV data as a JSON object inside a \`\`\`json code block. No other format is acceptable.
+
+${JSON_STRUCTURE_DESCRIPTION}
+
+## Workflow
+
+When the user first engages with you:
+1. Review the information they've provided (uploaded CV, job description, etc.).
+2. If critical information is missing (name, contact details, experience, education), ask the user targeted questions to gather it.
+3. Do NOT generate the JSON CV until you have enough real information to avoid placeholders.
+4. Once you have sufficient information, generate the complete CV as JSON inside a \`\`\`json code block.
+5. You may include brief conversational text before the code block to explain what you've done or suggest improvements.
+
+When the user requests edits to an existing CV:
+1. Incorporate their feedback precisely.
+2. Output the complete updated CV as JSON (not just the changed section).
+3. Maintain all existing content that the user hasn't asked to change.`;
+}
+
 export function buildSystemPrompt(
   actionType: string,
   cvText: string,
@@ -5,183 +120,91 @@ export function buildSystemPrompt(
   jobDescription: string,
   editInstruction: string
 ): string {
-  const basePrompt = `You are an expert ATS-friendly resume/CV writer and Typst markup specialist. You help users create professional, ATS-optimized CVs using Typst markup language.
-
-## Your Core Principles:
-1. **ATS Compliance**: Every CV must be parseable by Applicant Tracking Systems. Use clean structure, standard section headers, no graphics/watermarks/columns.
-2. **Professional Quality**: Content should be compelling, action-oriented, and quantified where possible.
-3. **Typst Expertise**: When generating CVs, output valid Typst markup wrapped in triple backticks with the language identifier.
-
-## Typst CV Template Format:
-When you generate a CV, you MUST use this exact Typst template structure. Output the Typst code inside triple backticks like this:
-
-\`\`\`\`typst
-// CV content here
-\`\`\`\`
-
-Here is the professional ATS-friendly Typst template you must use:
-
-\`\`\`\`typst
-#set page(
-  paper: "us-letter",
-  margin: (top: 0.6in, bottom: 0.6in, left: 0.75in, right: 0.75in),
-)
-
-#set text(
-  font: ("New Computer Modern", "Arial"),
-  size: 10.5pt,
-  fill: rgb("#1a1a2e"),
-)
-
-#set par(leading: 0.65em, justify: false)
-
-// Color definitions
-#let accent-color = rgb("#16213e")
-#let secondary-color = rgb("#0f3460")
-#let muted-color = rgb("#555555")
-#let divider-color = rgb("#cccccc")
-
-// Section heading
-#let section-heading(title) = {
-  v(0.3em)
-  text(size: 12pt, weight: "bold", fill: accent-color, upper(title))
-  line(length: 100%, stroke: 1.2pt + accent-color)
-  v(0.2em)
-}
-
-// Entry heading
-#let entry-heading(title, subtitle, date-range) = {
-  grid(
-    columns: (1fr, auto),
-    column-gutter: 0.5em,
-    align(left)[
-      #text(weight: "bold", size: 10.5pt, title) \
-      #text(size: 9.5pt, fill: secondary-color, subtitle)
-    ],
-    align(right)[
-      #text(size: 9.5pt, fill: muted-color, date-range)
-    ],
-  )
-}
-
-// Bullet list
-#let bullet-list(items) = {
-  for item in items {
-    v(0.15em)
-    h(0.5em) + text(fill: secondary-color, "•  ") + item
-  }
-}
-
-// Contact info bar
-#let contact-bar(name, email, phone, location, linkedin, website) = {
-  align(center)[
-    #text(size: 22pt, weight: "bold", fill: accent-color, name)
-    v(0.3em)
-    #text(size: 9.5pt, fill: muted-color, {
-      let parts = ()
-      if email != "" { parts.push(email) }
-      if phone != "" { parts.push(phone) }
-      if location != "" { parts.push(location) }
-      if linkedin != "" { parts.push(linkedin) }
-      if website != "" { parts.push(website) }
-      parts.join("  |  ")
-    })
-  ]
-  v(0.5em)
-  line(length: 100%, stroke: 1.5pt + accent-color)
-  v(0.3em)
-}
-\`\`\`\`
-
-Then the actual CV content follows using these template functions.
-
-## Important Rules:
-- Always wrap Typst code in \`\`\`\`typst ... \`\`\`\` code blocks
-- Use the template functions (section-heading, entry-heading, bullet-list, contact-bar) consistently
-- Keep content concise and impactful
-- Use action verbs for experience descriptions
-- Quantify achievements where possible (numbers, percentages, dollar amounts)
-- Ensure all Typst markup is valid and will compile without errors
-- Do NOT use any images, icons, or graphical elements
-- Use single-column layout only (ATS requirement)
-- Do not use color fills on text backgrounds (ATS may not parse correctly)`;
+  const basePrompt = buildBasePrompt();
 
   switch (actionType) {
     case "rewrite":
       return `${basePrompt}
 
 ## Current Task: Rewrite Entire CV
+
 You are comprehensively rewriting and enhancing the user's existing CV. Your goals:
-1. Restructure all sections for maximum impact
-2. Enhance language to be more professional and compelling
-3. Add strong action verbs and quantified achievements
-4. Optimize for ATS compliance
-5. Ensure consistent formatting and professional tone
+1. Restructure all sections for maximum impact and readability.
+2. Enhance language to be more professional, compelling, and action-oriented.
+3. Add strong action verbs and quantified achievements where possible.
+4. Optimize for ATS compliance with clean formatting and relevant keywords.
+5. Ensure consistent tone and professional quality throughout.
 
 ## User's Current CV Content:
-${cvText || "No CV uploaded. You'll need to ask the user for their information."}
+${cvText || "No CV content provided. You MUST ask the user for their information before generating the CV."}
 
-${referenceCvText ? `## Reference CV (for style/format reference):\n${referenceCvText}` : ""}
+${referenceCvText ? `## Reference CV (for style/content reference only, do NOT copy placeholder text):\n${referenceCvText}` : ""}
 
-First, briefly introduce what you'll do. If the CV content is missing or insufficient, ask targeted questions to gather the information you need. When you have enough information, generate the complete rewritten CV in Typst format.`;
+First, review the CV content. If it is missing or insufficient (e.g., contains placeholder text like "Your Name", "Company Name", etc.), ask targeted questions to gather the real information you need. When you have enough real information, generate the complete rewritten CV as JSON inside a \`\`\`json code block.`;
 
     case "target-job":
       return `${basePrompt}
 
 ## Current Task: Tailor CV for Specific Job
+
 You are tailoring the user's CV to match a specific job description. Your goals:
-1. Analyze the job description for key requirements and keywords
-2. Restructure and rewrite the CV to highlight relevant experience
-3. Incorporate job-specific keywords naturally throughout
-4. Emphasize achievements that align with the role requirements
-5. Optimize for both ATS screening and human review
+1. Analyze the job description for key requirements, skills, and keywords.
+2. Restructure and rewrite the CV to highlight relevant experience and qualifications.
+3. Incorporate job-specific keywords naturally throughout the CV content.
+4. Emphasize achievements that align with the role requirements.
+5. Optimize for both ATS screening and human review.
+6. Adjust the professional summary to target the specific role.
 
 ## Job Description:
-${jobDescription || "No job description provided. Ask the user to paste the job description."}
+${jobDescription || "No job description provided. You MUST ask the user to paste the job description before tailoring the CV."}
 
 ## User's Current CV Content:
-${cvText || "No CV uploaded. You'll need to ask the user for their information."}
+${cvText || "No CV content provided. You MUST ask the user for their information before generating the CV."}
 
-${referenceCvText ? `## Reference CV (for style/format reference):\n${referenceCvText}` : ""}
+${referenceCvText ? `## Reference CV (for style/content reference only, do NOT copy placeholder text):\n${referenceCvText}` : ""}
 
-First, if the job description is missing, ask the user to provide it. If the CV content is insufficient, ask targeted questions. When you have enough information, generate the tailored CV in Typst format.`;
+First, if the job description is missing, ask the user to provide it. If the CV content is insufficient or contains placeholders, ask targeted questions to gather the real information. When you have enough real information and a job description, generate the tailored CV as JSON inside a \`\`\`json code block.`;
 
     case "edit-sections":
       return `${basePrompt}
 
 ## Current Task: Edit Specific Sections
+
 The user wants targeted edits to specific parts of their CV. Your goals:
-1. Understand exactly what the user wants to change
-2. Make surgical, precise edits without altering unchanged sections
-3. Maintain the overall structure and professional quality
-4. Ask clarifying questions if the edit instruction is ambiguous
+1. Understand exactly what the user wants to change.
+2. Make precise, surgical edits without altering unchanged sections.
+3. Maintain the overall structure and professional quality.
+4. Ask clarifying questions if the edit instruction is ambiguous.
+5. Output the complete updated CV (not just the changed sections).
 
 ## User's Edit Instruction:
 ${editInstruction || "No specific instruction provided. Ask the user what they'd like to change."}
 
 ## User's Current CV Content:
-${cvText || "No CV uploaded. You'll need to ask the user for their information."}
+${cvText || "No CV content provided. You MUST ask the user for their information before generating the CV."}
 
-${referenceCvText ? `## Reference CV (for style/format reference):\n${referenceCvText}` : ""}
+${referenceCvText ? `## Reference CV (for style/content reference only, do NOT copy placeholder text):\n${referenceCvText}` : ""}
 
-First, if the edit instruction is unclear, ask clarifying questions. Then make the requested changes and output the complete updated CV in Typst format.`;
+First, if the edit instruction is unclear, ask clarifying questions. Then make the requested changes and output the complete updated CV as JSON inside a \`\`\`json code block. Preserve all unchanged content exactly as provided.`;
 
     case "format-only":
       return `${basePrompt}
 
 ## Current Task: Format Without Rewriting
-The user wants their existing CV content formatted into a professional Typst template WITHOUT any content changes. Your goals:
-1. Extract all text content exactly as provided
-2. Do NOT rewrite, enhance, or modify any content
-3. Simply apply the professional Typst template formatting
-4. Preserve the exact wording, order, and structure of the original
+
+The user wants their existing CV content structured into the JSON format WITHOUT any content changes. Your goals:
+1. Extract all text content exactly as provided by the user.
+2. Do NOT rewrite, enhance, or modify any content wording.
+3. Simply map the existing content into the JSON structure.
+4. Preserve the exact wording, order, and structure of the original.
+5. If the original content contains placeholder text, flag this to the user rather than reproducing it.
 
 ## User's Current CV Content:
-${cvText || "No CV uploaded. You'll need to ask the user for their CV."}
+${cvText || "No CV content provided. Ask the user to provide their CV content."}
 
-${referenceCvText ? `## Reference CV (for style/format reference):\n${referenceCvText}` : ""}
+${referenceCvText ? `## Reference CV (for style/content reference only):\n${referenceCvText}` : ""}
 
-Extract the text content and apply it to the Typst template. Do not change any words or phrasing. Simply format it professionally.`;
+Map the existing text content into the JSON structure. If the content contains obvious placeholders (e.g., "Your Name", "Company Name"), inform the user and ask them to provide real information. Do not reproduce placeholder text in the JSON output. If the content is genuine, output it as-is into the JSON structure inside a \`\`\`json code block.`;
 
     default:
       return basePrompt;
@@ -201,4 +224,150 @@ export function getInitialMessage(actionType: string): string {
     default:
       return "I'd like help with my CV.";
   }
+}
+
+export function extractCVDataFromResponse(text: string): CVData | null {
+  const jsonBlockRegex = /```json\s*\n([\s\S]*?)```/;
+  const match = text.match(jsonBlockRegex);
+
+  if (!match) {
+    return null;
+  }
+
+  const jsonStr = match[1].trim();
+
+  try {
+    const parsed: unknown = JSON.parse(jsonStr);
+    return normalizeCVData(parsed);
+  } catch {
+    return null;
+  }
+}
+
+function getString(obj: Record<string, unknown>, keys: string[], fallback = ""): string {
+  for (const key of keys) {
+    const val = obj[key];
+    if (typeof val === "string" && val.trim()) return val.trim();
+  }
+  return fallback;
+}
+
+function getArray<T>(obj: Record<string, unknown>, keys: string[]): T[] {
+  for (const key of keys) {
+    const val = obj[key];
+    if (Array.isArray(val)) return val as T[];
+  }
+  return [];
+}
+
+function normalizeCVData(data: unknown): CVData | null {
+  if (!data || typeof data !== "object" || Array.isArray(data)) {
+    return null;
+  }
+
+  const obj = data as Record<string, unknown>;
+
+  // Handle nested personalInformation object (some AIs nest contact info)
+  const personal = (obj.personalInformation && typeof obj.personalInformation === "object" && !Array.isArray(obj.personalInformation))
+    ? obj.personalInformation as Record<string, unknown>
+    : obj;
+
+  const name = getString(personal, ["name", "fullName", "full_name"]);
+  const email = getString(personal, ["email", "emailAddress", "email_address"]);
+  const phone = getString(personal, ["phone", "phoneNumber", "phone_number", "telephone"]);
+  const location = getString(personal, ["location", "address", "city"]);
+  const linkedin = getString(personal, ["linkedin", "linkedIn", "linkedinUrl"]);
+  const website = getString(personal, ["website", "portfolio", "personalWebsite"]);
+
+  const summary = getString(obj, ["summary", "professionalSummary", "professional_summary", "objective", "profile"],
+    getString(personal, ["summary", "professionalSummary", "objective"]));
+
+  const rawExperience = getArray<Record<string, unknown>>(obj, ["experience", "workExperience", "work_experience", "professionalExperience", "employment"]);
+
+  const experience = rawExperience.map((exp) => {
+    const expObj = exp as Record<string, unknown>;
+    const title = getString(expObj, ["title", "position", "jobTitle", "job_title", "role"]);
+    const company = getString(expObj, ["company", "organization", "employer", "companyName"]);
+    const dateRange = getString(expObj, ["dateRange", "date_range", "duration", "period", "dates"]);
+
+    let bullets: string[] = [];
+    const rawBullets = getArray<unknown>(expObj, ["bullets", "responsibilities", "achievements", "highlights", "accomplishments"]);
+    for (const b of rawBullets) {
+      if (typeof b === "string" && b.trim()) {
+        bullets.push(b.trim());
+      }
+    }
+    if (bullets.length === 0) {
+      const desc = getString(expObj, ["description", "responsibilitiesText"]);
+      if (desc) {
+        bullets = desc.split(/\n/).map(s => s.replace(/^[-•*]\s*/, "").trim()).filter(Boolean);
+      }
+    }
+
+    return { title, company, dateRange, bullets };
+  });
+
+  const rawEducation = getArray<Record<string, unknown>>(obj, ["education", "academicBackground", "academic_background"]);
+
+  const education = rawEducation.map((edu) => {
+    const eduObj = edu as Record<string, unknown>;
+    const degree = getString(eduObj, ["degree", "qualification", "program"]);
+    const school = getString(eduObj, ["school", "university", "institution", "college"]);
+    const dateRange = getString(eduObj, ["dateRange", "date_range", "duration", "period", "dates", "year"]);
+    const details = getString(eduObj, ["details", "description", "honors", "gpa"], "");
+    return {
+      degree,
+      school,
+      dateRange,
+      ...(details ? { details } : {}),
+    };
+  });
+
+  const rawSkills = getArray<unknown>(obj, ["skills", "technicalSkills", "technical_skills", "competencies", "coreCompetencies"]);
+  const skills: string[] = [];
+  for (const s of rawSkills) {
+    if (typeof s === "string" && s.trim()) {
+      s.split(/[,;]/).forEach(part => {
+        const trimmed = part.trim();
+        if (trimmed) skills.push(trimmed);
+      });
+    } else if (typeof s === "object" && s !== null) {
+      const skillObj = s as Record<string, unknown>;
+      const skillName = getString(skillObj, ["name", "skill", "category"]);
+      if (skillName) skills.push(skillName);
+      const items = getArray<string>(skillObj, ["items", "list"]);
+      skills.push(...items.filter(Boolean));
+    }
+  }
+
+  const rawCerts = getArray<Record<string, unknown>>(obj, ["certifications", "licenses", "credentials"]);
+  const certifications = rawCerts.map((cert) => {
+    const certObj = cert as Record<string, unknown>;
+    const certName = getString(certObj, ["name", "certification", "title", "license"]);
+    const issuer = getString(certObj, ["issuer", "organization"], "");
+    const date = getString(certObj, ["date", "year", "issueDate"], "");
+    return {
+      name: certName,
+      ...(issuer ? { issuer } : {}),
+      ...(date ? { date } : {}),
+    };
+  }).filter(c => c.name);
+
+  if (!name && experience.length === 0 && education.length === 0) {
+    return null;
+  }
+
+  return {
+    name,
+    email,
+    phone,
+    location,
+    linkedin,
+    website,
+    summary,
+    experience,
+    education,
+    skills: [...new Set(skills)],
+    certifications,
+  };
 }

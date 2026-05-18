@@ -15,6 +15,34 @@ export interface ChatMessage {
   timestamp: Date;
 }
 
+export interface CVData {
+  name: string;
+  email: string;
+  phone: string;
+  location: string;
+  linkedin: string;
+  website: string;
+  summary: string;
+  experience: Array<{
+    title: string;
+    company: string;
+    dateRange: string;
+    bullets: string[];
+  }>;
+  education: Array<{
+    degree: string;
+    school: string;
+    dateRange: string;
+    details?: string;
+  }>;
+  skills: string[];
+  certifications: Array<{
+    name: string;
+    issuer?: string;
+    date?: string;
+  }>;
+}
+
 interface CVBuilderState {
   stage: AppStage;
   actionType: ActionType | null;
@@ -22,7 +50,7 @@ interface CVBuilderState {
   referenceCvText: string;
   chatMessages: ChatMessage[];
   isStreaming: boolean;
-  currentTypstCode: string;
+  currentCVData: CVData | null;
   pdfBlobUrl: string | null;
   jobDescription: string;
   editInstruction: string;
@@ -34,7 +62,7 @@ interface CVBuilderState {
   addChatMessage: (message: ChatMessage) => void;
   updateLastAssistantMessage: (content: string) => void;
   setIsStreaming: (streaming: boolean) => void;
-  setCurrentTypstCode: (code: string) => void;
+  setCurrentCVData: (data: CVData | null) => void;
   setPdfBlobUrl: (url: string | null) => void;
   setJobDescription: (desc: string) => void;
   setEditInstruction: (instruction: string) => void;
@@ -48,7 +76,7 @@ const initialState = {
   referenceCvText: "",
   chatMessages: [],
   isStreaming: false,
-  currentTypstCode: "",
+  currentCVData: null as CVData | null,
   pdfBlobUrl: null,
   jobDescription: "",
   editInstruction: "",
@@ -73,7 +101,7 @@ export const useCVBuilderStore = create<CVBuilderState>((set) => ({
       return { chatMessages: messages };
     }),
   setIsStreaming: (streaming) => set({ isStreaming: streaming }),
-  setCurrentTypstCode: (code) => set({ currentTypstCode: code }),
+  setCurrentCVData: (data) => set({ currentCVData: data }),
   setPdfBlobUrl: (url) => set({ pdfBlobUrl: url }),
   setJobDescription: (desc) => set({ jobDescription: desc }),
   setEditInstruction: (instruction) => set({ editInstruction: instruction }),

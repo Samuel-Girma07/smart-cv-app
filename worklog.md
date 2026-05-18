@@ -42,3 +42,28 @@ Stage Summary:
 - Model parameter set to moonshotai/Kimi-K2.6 (server routes to available model)
 - Streaming prevents client-side timeouts and provides real-time text updates
 - All pages load with HTTP 200, API returns SSE streams correctly
+
+---
+Task ID: 2
+Agent: Main Orchestrator
+Task: Diagnose CV regeneration errors, redesign architecture for professional templates, enforce no placeholders
+
+Work Log:
+- Diagnosed root causes: (1) Cross-origin blocked requests, (2) Typst regex parsing extremely fragile with AI output, (3) PDF template was basic with no visual design, (4) No placeholder enforcement in prompts
+- Redesigned architecture: AI → JSON (instead of Typst) → Professional PDF with sidebar layout
+- Rewrote gemini-prompts.ts: JSON output format, ABSOLUTE RULE: NO PLACEHOLDERS, explicit field name requirements
+- Created flexible extractCVDataFromResponse() with normalizeCVData() that handles AI output variations (personalInformation nesting, position/title, responsibilities/bullets, etc.)
+- Moved CVData interface to cv-store.ts (central location)
+- Created cv-pdf-generator.ts with professional sidebar layout design: dark sidebar with name/contact/skills/certs/education, main area with summary/experience, emerald accent colors, skill pills, accent bullet markers, section dividers
+- Updated chat-interface.tsx to use extractCVDataFromResponse() instead of extractTypstCode()
+- Updated pdf-preview.tsx to use currentCVData instead of currentTypstCode, with JSON download option
+- Fixed cross-origin config with exact domain name
+- All lint passes cleanly, dev server running
+
+Stage Summary:
+- Complete architecture redesign: AI → JSON → Professional PDF (no more fragile Typst parsing)
+- Professional PDF template with sidebar layout, emerald accents, skill pills, visual hierarchy
+- Flexible JSON normalizer handles any AI output format variations
+- No-placeholder rule enforced in system prompt
+- Cross-origin issue fixed
+- Page loads HTTP 200, API streams correctly

@@ -12,7 +12,7 @@ const nextConfig: NextConfig = {
     "z-ai-web-dev-sdk",
   ],
   allowedDevOrigins: [
-    ".space-z.ai",
+    "preview-chat-223a648d-fcf8-47ba-a507-e60d3e9a4055.space-z.ai",
   ],
 };
 

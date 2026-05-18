@@ -4,10 +4,10 @@ import { useEffect, useState, useRef, useCallback } from "react";
 import { Download, FileText, Loader2, AlertCircle, Code } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useCVBuilderStore } from "@/lib/cv-store";
-import { extractTypstCode, compileTypstToPDFUrl } from "@/lib/typst-compiler";
+import { generatePDFFromCVData, compileCVToPDFUrl } from "@/lib/cv-pdf-generator";
 
 export function PDFPreview() {
-  const { currentTypstCode, pdfBlobUrl, setPdfBlobUrl } = useCVBuilderStore();
+  const { currentCVData, pdfBlobUrl, setPdfBlobUrl } = useCVBuilderStore();
   const [isCompiling, setIsCompiling] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [showCode, setShowCode] = useState(false);
@@ -15,13 +15,13 @@ export function PDFPreview() {
   const objectUrlRef = useRef<string | null>(null);
 
   const compilePDF = useCallback(async () => {
-    if (!currentTypstCode) return;
+    if (!currentCVData) return;
 
     setIsCompiling(true);
     setError(null);
 
     try {
-      const url = await compileTypstToPDFUrl(currentTypstCode);
+      const url = await compileCVToPDFUrl(currentCVData);
       if (url) {
         if (objectUrlRef.current) {
           URL.revokeObjectURL(objectUrlRef.current);
@@ -29,18 +29,18 @@ export function PDFPreview() {
         objectUrlRef.current = url;
         setPdfBlobUrl(url);
       } else {
-        setError("Failed to compile PDF. The Typst code may contain errors.");
+        setError("Failed to generate PDF. The CV data may be incomplete.");
       }
     } catch (err) {
       console.error("Compilation error:", err);
-      setError("An error occurred during PDF compilation.");
+      setError("An error occurred during PDF generation.");
     } finally {
       setIsCompiling(false);
     }
-  }, [currentTypstCode, setPdfBlobUrl]);
+  }, [currentCVData, setPdfBlobUrl]);
 
   useEffect(() => {
-    if (!currentTypstCode) return;
+    if (!currentCVData) return;
 
     if (compileTimeoutRef.current) {
       clearTimeout(compileTimeoutRef.current);
@@ -48,14 +48,14 @@ export function PDFPreview() {
 
     compileTimeoutRef.current = setTimeout(() => {
       compilePDF();
-    }, 1000);
+    }, 500);
 
     return () => {
       if (compileTimeoutRef.current) {
         clearTimeout(compileTimeoutRef.current);
       }
     };
-  }, [currentTypstCode, compilePDF]);
+  }, [currentCVData, compilePDF]);
 
   useEffect(() => {
     return () => {
@@ -66,24 +66,23 @@ export function PDFPreview() {
   }, []);
 
   const handleDownload = async () => {
-    if (!currentTypstCode) return;
+    if (!currentCVData) return;
 
     try {
-      const { generatePDFFromTypst } = await import("@/lib/typst-compiler");
-      const doc = await generatePDFFromTypst(currentTypstCode);
+      const doc = await generatePDFFromCVData(currentCVData);
       doc.save("professional-cv.pdf");
     } catch (err) {
       console.error("Download error:", err);
     }
   };
 
-  const handleDownloadTypst = () => {
-    if (!currentTypstCode) return;
-    const blob = new Blob([currentTypstCode], { type: "text/plain" });
+  const handleDownloadJSON = () => {
+    if (!currentCVData) return;
+    const blob = new Blob([JSON.stringify(currentCVData, null, 2)], { type: "application/json" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = "cv.typ";
+    a.download = "cv-data.json";
     a.click();
     URL.revokeObjectURL(url);
   };
@@ -100,7 +99,7 @@ export function PDFPreview() {
           {isCompiling && (
             <div className="flex items-center gap-1.5 text-xs text-emerald-600 dark:text-emerald-400">
               <Loader2 className="w-3 h-3 animate-spin" />
-              Compiling...
+              Generating...
             </div>
           )}
         </div>
@@ -112,21 +111,21 @@ export function PDFPreview() {
             className="h-8 text-xs text-muted-foreground hover:text-foreground"
           >
             <Code className="w-3.5 h-3.5 mr-1" />
-            {showCode ? "Preview" : "Source"}
+            {showCode ? "Preview" : "Data"}
           </Button>
           <Button
             variant="ghost"
             size="sm"
-            onClick={handleDownloadTypst}
-            disabled={!currentTypstCode}
+            onClick={handleDownloadJSON}
+            disabled={!currentCVData}
             className="h-8 text-xs text-muted-foreground hover:text-foreground"
           >
-            .typ
+            JSON
           </Button>
           <Button
             size="sm"
             onClick={handleDownload}
-            disabled={!currentTypstCode || isCompiling}
+            disabled={!currentCVData || isCompiling}
             className="bg-emerald-600 hover:bg-emerald-700 text-white h-8 text-xs shadow-sm"
           >
             <Download className="w-3.5 h-3.5 mr-1" />
@@ -137,7 +136,7 @@ export function PDFPreview() {
 
       {/* Content */}
       <div className="flex-1 overflow-hidden bg-muted/20">
-        {!currentTypstCode ? (
+        {!currentCVData ? (
           <div className="flex flex-col items-center justify-center h-full text-center p-8">
             <div className="w-16 h-16 rounded-2xl bg-muted/30 flex items-center justify-center mb-4">
               <FileText className="w-8 h-8 text-muted-foreground/40" />
@@ -153,7 +152,7 @@ export function PDFPreview() {
         ) : showCode ? (
           <div className="h-full overflow-auto p-4">
             <pre className="text-xs font-mono text-foreground/80 whitespace-pre-wrap break-words bg-card border border-border rounded-xl p-4">
-              {currentTypstCode}
+              {JSON.stringify(currentCVData, null, 2)}
             </pre>
           </div>
         ) : error ? (
@@ -162,7 +161,7 @@ export function PDFPreview() {
               <AlertCircle className="w-8 h-8 text-destructive" />
             </div>
             <p className="text-destructive text-sm font-medium mb-1">
-              Compilation Error
+              Generation Error
             </p>
             <p className="text-muted-foreground text-xs max-w-xs">{error}</p>
           </div>
@@ -176,7 +175,7 @@ export function PDFPreview() {
           <div className="flex flex-col items-center justify-center h-full text-center p-8">
             <Loader2 className="w-8 h-8 text-emerald-500 animate-spin mb-3" />
             <p className="text-muted-foreground text-sm">
-              Compiling your CV...
+              Generating your CV...
             </p>
           </div>
         )}
