@@ -120,3 +120,21 @@ Stage Summary:
 - Visual indicators clearly show what was found vs what needs user input
 - Build from Scratch workflow remains unchanged (empty cards)
 - All state properly managed across workspace transitions
+
+---
+Task ID: 5
+Agent: Main Agent
+Task: Fix critical bugs found in code review of smart upload workflow
+
+Work Log:
+- Fixed BUG-01 (CRITICAL): Form fields never populated after extraction because useState doesn't re-initialize on prop change. Added key={extractedCVData ? "extracted" : "empty"} to InfoInputCards to force remount when data arrives
+- Fixed BUG-02 (CRITICAL): SSE stream buffer not flushed after reading loop. Added remaining buffer processing after the while loop (matching chat-interface pattern)
+- Fixed BUG-03 (HIGH): Stale currentCVData leaked into upload flow after failed extraction. Changed infoCardsInitialData to use extractedCVData only (no currentCVData fallback) for upload source
+- Fixed BUG-04 (HIGH): Redundant save/restore in proceedToWorkspace. Removed unnecessary code since resetWorkspace only clears workspace state, not persistent fields (template, theme, cvSource, extractedCVData)
+- Fixed BUG-07 (MEDIUM): Misleading "Review Your Details" heading when extraction fails. Now checks initialData before deciding heading text
+- Fixed BUG-09 (MEDIUM): API returned 500 for malformed JSON body. Added try/catch around JSON.parse with proper 400 error response
+- Fixed BUG-10 (MEDIUM): Certifications section never showed Missing badge. Updated to show MissingBadge when certifications are empty
+- Also added CV text truncation (50k chars) in extraction API to prevent model context overflow
+- Converted extraction API from non-streaming to streaming (SSE) for better reliability
+- Added parseJSONFromText utility for robust JSON extraction from AI responses
+- All lint checks pass, all APIs verified working

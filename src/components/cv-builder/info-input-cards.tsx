@@ -262,10 +262,10 @@ export function InfoInputCards({ onSubmit, onCancel, initialData, isFromUpload =
         </div>
         <div>
           <h3 className="text-lg font-bold text-foreground">
-            {isFromUpload ? "Review Your Details" : "Fill in Your Details"}
+            {isFromUpload && initialData ? "Review Your Details" : "Fill in Your Details"}
           </h3>
           <p className="text-xs text-muted-foreground">
-            {isFromUpload
+            {isFromUpload && initialData
               ? hasMissingFields
                 ? "We extracted what we could from your CV. Please fill in the missing fields highlighted below."
                 : "We extracted your information from the uploaded CV. Review and edit as needed."
@@ -565,7 +565,7 @@ export function InfoInputCards({ onSubmit, onCancel, initialData, isFromUpload =
         icon={<Award className="w-4 h-4 text-orange-600 dark:text-orange-400" />}
         color="bg-orange-500/10"
         defaultOpen={isFromUpload && !!initialData?.certifications?.length}
-        badge={isFromUpload && initialData?.certifications?.length ? <ExtractedBadge /> : undefined}
+        badge={isFromUpload ? (missingFields.certifications ? <MissingBadge /> : <ExtractedBadge />) : undefined}
       >
         <div className="space-y-3">
           {certifications.map((cert, idx) => (

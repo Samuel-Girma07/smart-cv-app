@@ -17,7 +17,7 @@ import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { Input } from "@/components/ui/input";
 import { useCVBuilderStore, type ActionType, type CVData } from "@/lib/cv-store";
-import { normalizeExtractedCVData } from "@/lib/cv-extract";
+import { normalizeExtractedCVData, parseJSONFromText } from "@/lib/cv-extract";
 import { TemplatePicker, ThemePicker } from "./template-theme-picker";
 import { InfoInputCards } from "./info-input-cards";
 
@@ -170,17 +170,89 @@ export function ActionCards() {
         throw new Error(errorData.error || "Extraction failed");
       }
 
-      const result = await response.json();
-      if (result.data) {
-        const normalized = normalizeExtractedCVData(result.data);
+      // The API returns SSE stream - collect the full content
+      const contentType = response.headers.get("content-type") || "";
+      let fullContent = "";
+
+      if (contentType.includes("text/event-stream") || contentType.includes("text/plain")) {
+        const reader = response.body?.getReader();
+        if (!reader) throw new Error("No response body");
+
+        const decoder = new TextDecoder();
+        let buffer = "";
+
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+
+          buffer += decoder.decode(value, { stream: true });
+          const lines = buffer.split("\n");
+          buffer = lines.pop() || "";
+
+          for (const line of lines) {
+            const trimmed = line.trim();
+            if (!trimmed || trimmed.startsWith(":")) continue;
+
+            if (trimmed.startsWith("data:")) {
+              const dataStr = trimmed.slice(5).trim();
+              if (dataStr === "[DONE]") continue;
+              try {
+                const data = JSON.parse(dataStr);
+                const delta = data.choices?.[0]?.delta?.content;
+                if (delta) fullContent += delta;
+              } catch {
+                // skip partial data
+              }
+            }
+          }
+        }
+
+        // Process remaining buffer (BUG-02 fix)
+        if (buffer.trim()) {
+          const remainingLines = buffer.split("\n");
+          for (const line of remainingLines) {
+            const trimmed = line.trim();
+            if (trimmed.startsWith("data:")) {
+              const dataStr = trimmed.slice(5).trim();
+              if (dataStr === "[DONE]") continue;
+              try {
+                const data = JSON.parse(dataStr);
+                const delta = data.choices?.[0]?.delta?.content;
+                if (delta) fullContent += delta;
+              } catch {
+                // skip partial data
+              }
+            }
+          }
+        }
+      } else {
+        // Fallback: try to parse as JSON directly
+        const result = await response.json();
+        if (result.data) {
+          const normalized = normalizeExtractedCVData(result.data);
+          setExtractedCVData(normalized);
+          return;
+        } else if (result.error) {
+          throw new Error(result.error);
+        } else {
+          throw new Error("No data returned");
+        }
+      }
+
+      if (!fullContent) {
+        throw new Error("No response from AI");
+      }
+
+      // Parse the extracted JSON from the AI response
+      const normalized = normalizeExtractedCVData(parseJSONFromText(fullContent));
+      if (normalized) {
         setExtractedCVData(normalized);
       } else {
-        throw new Error("No data returned from extraction");
+        throw new Error("Could not parse extracted data");
       }
     } catch (error) {
       console.error("CV extraction error:", error);
       setExtractionError("Could not auto-extract your CV data. Please fill in the details manually.");
-      // Don't block the user - they can still fill in manually
     } finally {
       setIsExtractingCVData(false);
     }
@@ -193,17 +265,9 @@ export function ActionCards() {
   }, [step, cvSource, extractedCVData, isExtractingCVData, extractCVData]);
 
   const proceedToWorkspace = (actionType: ActionType) => {
-    // Save template/theme/source before resetting workspace (read directly from store)
-    const currentTemplate = useCVBuilderStore.getState().selectedTemplate;
-    const currentTheme = useCVBuilderStore.getState().selectedTheme;
-    const currentSource = useCVBuilderStore.getState().cvSource;
-    const currentExtractedData = useCVBuilderStore.getState().extractedCVData;
+    // resetWorkspace only clears workspace-specific state (messages, streaming, etc.)
+    // Template, theme, cvSource, extractedCVData persist automatically
     resetWorkspace();
-    // Restore persistent state using store directly (not from hook, to avoid stale closures)
-    useCVBuilderStore.getState().setSelectedTemplate(currentTemplate);
-    useCVBuilderStore.getState().setSelectedTheme(currentTheme);
-    useCVBuilderStore.getState().setCvSource(currentSource);
-    useCVBuilderStore.getState().setExtractedCVData(currentExtractedData);
     setActionType(actionType);
     setStage("workspace");
   };
@@ -257,7 +321,9 @@ export function ActionCards() {
   };
 
   // Determine which data to pass to info-input-cards
-  const infoCardsInitialData = cvSource === "upload" && extractedCVData
+  // For upload flow: use extracted data only (no stale currentCVData fallback)
+  // For scratch flow: use currentCVData if available
+  const infoCardsInitialData = cvSource === "upload"
     ? extractedCVData
     : currentCVData;
 
@@ -532,6 +598,7 @@ export function ActionCards() {
             )}
 
             <InfoInputCards
+              key={extractedCVData ? "extracted" : "empty"}
               onSubmit={handleInfoSubmit}
               onCancel={() => setStep("customize")}
               initialData={infoCardsInitialData}

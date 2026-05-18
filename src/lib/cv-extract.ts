@@ -1,6 +1,43 @@
 import type { CVData } from "./cv-store";
 
 /**
+ * Parses a JSON object from AI response text.
+ * Handles: direct JSON, markdown code blocks, and embedded JSON objects.
+ */
+export function parseJSONFromText(text: string): unknown {
+  const trimmed = text.trim();
+
+  // Try direct parse first
+  try {
+    return JSON.parse(trimmed);
+  } catch {
+    // continue to other methods
+  }
+
+  // Try to extract from markdown code block
+  const jsonBlockMatch = trimmed.match(/```(?:json)?\s*\n?([\s\S]*?)```/);
+  if (jsonBlockMatch) {
+    try {
+      return JSON.parse(jsonBlockMatch[1].trim());
+    } catch {
+      // continue
+    }
+  }
+
+  // Try to find JSON object in the text
+  const objectMatch = trimmed.match(/\{[\s\S]*\}/);
+  if (objectMatch) {
+    try {
+      return JSON.parse(objectMatch[0]);
+    } catch {
+      // continue
+    }
+  }
+
+  return null;
+}
+
+/**
  * Normalizes the raw AI extraction response into a valid CVData object.
  * This handles various formats the AI might return and ensures type safety.
  */
