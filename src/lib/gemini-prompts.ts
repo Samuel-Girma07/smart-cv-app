@@ -1,4 +1,4 @@
-import type { CVData, DetailOptionGroup } from "./cv-store";
+import type { CVData, DetailOptionGroup, CVTemplate, CVTheme } from "./cv-store";
 
 const JSON_STRUCTURE_DESCRIPTION = `
 The JSON must follow this exact structure:
@@ -55,24 +55,28 @@ Rules for the JSON:
 - In experience objects, use "title" (not "position" or "role"), "company" (not "organization"), "dateRange" (not "duration"), and "bullets" (not "responsibilities" or "achievements").`;
 
 const NO_PLACEHOLDER_RULE = `
-## ABSOLUTE RULE: NO PLACEHOLDERS
+## RULE: NO PLACEHOLDERS — but draft mode is allowed
 
-You must NEVER output placeholder text of any kind. This includes but is not limited to:
-- "Your Name", "John Doe", "[Name]", "Full Name" (unless that is the user's real name)
-- "Position", "Job Title", "[Title]", "Your Position"
-- "Company", "Company Name", "[Company]", "Organization Name"
-- "School", "University", "[School]"
-- "email@example.com", "phone number", "[Email]", "[Phone]"
+You must NEVER output generic placeholder text like:
+- "Your Name", "[Name]", "Full Name" (use the real name if provided)
+- "[Company]", "[Title]", "[School]" with brackets
 - "TODO", "TBD", "Fill in later", "Replace this"
-- "City, State", "[Location]"
-- Generic descriptions that are clearly not written for a specific person
+- "email@example.com", "phone number" as dummy values
 
-If the user has not provided enough real information to fill in a field:
-1. Ask the user for that specific information before generating the CV.
-2. Do NOT guess or fabricate personal details.
-3. It is acceptable to leave optional fields as empty strings ("") if the user explicitly says they don't have that info.
+However, when the user provides real personal details (name, job titles, companies, etc.), you SHOULD:
+1. Generate professional, compelling content around those real details immediately.
+2. Write strong bullet points and summaries based on the job titles and companies the user mentioned, even if they didn't give you detailed achievements.
+3. Use empty string "" for fields where the user has no data (e.g., no website → "website": "").
+4. Use empty arrays [] for sections where the user has no data.
 
-When you DO have the user's real information, use it exactly and enhance only the professional framing around it.`;
+When the user provides ONLY basic info (e.g., just their name, job title, and company), you SHOULD:
+- Generate a complete CV draft using that real information.
+- Write professional bullet points that are realistic and appropriate for the stated role and industry.
+- Write a professional summary that positions them strongly based on their stated experience.
+- Do NOT refuse to generate or ask for more details — create a strong draft they can refine.
+- The user will then use the detail choice cards to refine the content iteratively.
+
+Only ask for more information if the user provides absolutely nothing (no name, no job titles, no companies).`;
 
 const CV_WRITING_PRINCIPLES = `
 ## Professional CV Writing Principles
@@ -159,9 +163,9 @@ ${DETAIL_OPTIONS_INSTRUCTION}
 
 When the user first engages with you:
 1. Review the information they've provided (uploaded CV, job description, etc.).
-2. If critical information is missing (name, contact details, experience, education), ask the user targeted questions to gather it.
-3. Do NOT generate the JSON CV until you have enough real information to avoid placeholders.
-4. Once you have sufficient information, generate the complete CV as JSON inside a \`\`\`json code block AND the refinement options inside a \`\`\`options code block.
+2. If the user provides at least their name and some career details, generate a complete CV draft immediately — do not ask for more information first.
+3. If the user provides absolutely nothing (no name, no job titles), ask targeted questions to gather basic info.
+4. Once you have any real information, generate the complete CV as JSON inside a \`\`\`json code block AND the refinement options inside a \`\`\`options code block.
 5. Include brief conversational text before the code blocks to explain what you've done.
 
 When the user selects a detail choice (it will be prefixed with "[SELECTION]"):
@@ -184,13 +188,35 @@ export function buildSystemPrompt(
   cvText: string,
   referenceCvText: string,
   jobDescription: string,
-  editInstruction: string
+  editInstruction: string,
+  template: CVTemplate = "classic",
+  theme: CVTheme = "emerald"
 ): string {
   const basePrompt = buildBasePrompt();
+
+  const templateDesc: Record<CVTemplate, string> = {
+    classic: "Classic Professional — traditional two-column layout with sidebar for contact/skills and main area for experience. Write content suitable for a structured sidebar layout.",
+    modern: "Modern Clean — full-width single column with bold header and clean sections. Write content that flows well in a top-to-bottom narrative format.",
+    executive: "Executive — top banner with name, balanced two-column layout below. Write content suitable for senior/executive positions with emphasis on leadership and strategic impact.",
+    creative: "Creative Bold — accent bars, visual sections, bold typography. Write content with a more dynamic, engaging tone suitable for creative and design roles.",
+  };
+
+  const themeDesc: Record<CVTheme, string> = {
+    emerald: "Emerald — professional and fresh, associated with growth and success",
+    navy: "Navy — authoritative and trustworthy, corporate feel",
+    burgundy: "Burgundy — sophisticated and premium, wine-colored accents",
+    slate: "Slate — minimal and modern, neutral professional tone",
+    coral: "Coral — energetic and warm, stands out from the crowd",
+    violet: "Violet — creative and innovative, distinctive personality",
+  };
+
+  const styleContext = `\n## CV Style Context\n\nThe user has chosen the **${templateDesc[template] || "Classic Professional"}** template with a **${themeDesc[theme] || "Emerald"}** color theme.\n\nAdjust your writing style to match:\n- For "classic" template: Use formal, structured language suitable for traditional corporate roles.\n- For "modern" template: Use concise, impactful language with a contemporary feel.\n- For "executive" template: Emphasize leadership, strategic thinking, and high-level achievements.\n- For "creative" template: Use more dynamic, engaging language that shows personality.\n- Match the theme's mood in your writing tone.\n`;
 
   switch (actionType) {
     case "rewrite":
       return `${basePrompt}
+
+${styleContext}
 
 ## Current Task: Rewrite Entire CV
 
@@ -206,10 +232,12 @@ ${cvText || "No CV content provided. You MUST ask the user for their information
 
 ${referenceCvText ? `## Reference CV (for style/content reference only, do NOT copy placeholder text):\n${referenceCvText}` : ""}
 
-First, review the CV content. If it is missing or insufficient (e.g., contains placeholder text like "Your Name", "Company Name", etc.), ask targeted questions to gather the real information you need. When you have enough real information, generate the complete rewritten CV as JSON inside a \`\`\`json code block AND the refinement options inside a \`\`\`options code block.`;
+First, review the CV content. If the user provided at least a name and some career details, generate a complete rewritten CV as JSON inside a \`\`\`json code block AND the refinement options inside a \`\`\`options code block. If absolutely no information was provided, ask for their basic details.`;
 
     case "target-job":
       return `${basePrompt}
+
+${styleContext}
 
 ## Current Task: Tailor CV for Specific Job
 
@@ -229,10 +257,12 @@ ${cvText || "No CV content provided. You MUST ask the user for their information
 
 ${referenceCvText ? `## Reference CV (for style/content reference only, do NOT copy placeholder text):\n${referenceCvText}` : ""}
 
-First, if the job description is missing, ask the user to provide it. If the CV content is insufficient or contains placeholders, ask targeted questions to gather the real information. When you have enough real information and a job description, generate the tailored CV as JSON inside a \`\`\`json code block AND the refinement options inside a \`\`\`options code block. Include job-fit-related options like "Keyword-Optimized" vs "Experience-Focused".`;
+First, if the job description is missing, ask the user to provide it. If the CV content has at least a name and some career details, generate the tailored CV as JSON inside a \`\`\`json code block AND the refinement options inside a \`\`\`options code block. Include job-fit-related options like "Keyword-Optimized" vs "Experience-Focused".`;
 
     case "edit-sections":
       return `${basePrompt}
+
+${styleContext}
 
 ## Current Task: Edit Specific Sections
 
@@ -251,10 +281,12 @@ ${cvText || "No CV content provided. You MUST ask the user for their information
 
 ${referenceCvText ? `## Reference CV (for style/content reference only, do NOT copy placeholder text):\n${referenceCvText}` : ""}
 
-First, if the edit instruction is unclear, ask clarifying questions. Then make the requested changes and output the complete updated CV as JSON inside a \`\`\`json code block AND the refinement options inside a \`\`\`options code block. Preserve all unchanged content exactly as provided.`;
+First, if the edit instruction is unclear, ask clarifying questions. Otherwise make the requested changes and output the complete updated CV as JSON inside a \`\`\`json code block AND the refinement options inside a \`\`\`options code block. Preserve all unchanged content exactly as provided.`;
 
     case "format-only":
       return `${basePrompt}
+
+${styleContext}
 
 ## Current Task: Format Without Rewriting
 

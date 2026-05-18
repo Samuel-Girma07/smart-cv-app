@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useEffect, useState } from "react";
+import { useRef, useEffect, useState, useMemo } from "react";
 import { motion } from "framer-motion";
 import {
   Send,
@@ -23,25 +23,32 @@ import {
 } from "@/lib/gemini-prompts";
 import { DetailCards } from "./detail-cards";
 
+// Maximum chat history sent to AI to avoid slowdown on regeneration
+const MAX_HISTORY_MESSAGES = 20;
+
 function MessageContent({
   content,
   detailOptions,
   selectedOptions,
   onOptionSelect,
   isStreaming,
+  isLatestAssistant,
 }: {
   content: string;
   detailOptions?: DetailOptionGroup[];
   selectedOptions: Record<string, string>;
   onOptionSelect: (groupId: string, choiceId: string) => void;
   isStreaming: boolean;
+  isLatestAssistant: boolean;
 }) {
   const [copied, setCopied] = useState(false);
 
-  // Strip options code blocks from displayed text
-  const displayContent = content.replace(/```options\s*\n[\s\S]*?```/g, "").trim();
+  const displayContent = content
+    .replace(/```options\s*\n[\s\S]*?```/g, "")
+    .replace(/```options\s*\n[\s\S]*$/g, "")
+    .replace(/```options\s*$/g, "")
+    .trim();
 
-  // Split content into text and code blocks
   const parts = displayContent.split(/(```\w*\n[\s\S]*?```)/g);
 
   const handleCopy = (text: string) => {
@@ -58,11 +65,8 @@ function MessageContent({
           if (match) {
             const lang = match[1];
             const code = match[2].trim();
-
-            // Don't render options blocks as code (they're shown as cards)
             if (lang === "options") return null;
 
-            // For JSON blocks, show a compact indicator
             if (lang === "json") {
               return (
                 <div key={i} className="relative group my-2">
@@ -105,7 +109,7 @@ function MessageContent({
                     ) : (
                       <Copy className="w-3.5 h-3.5" />
                     )}
-                  </button>
+                    </button>
                 </div>
                 <pre className="text-xs font-mono bg-black/5 dark:bg-white/5 rounded-b-lg p-3 overflow-x-auto max-h-64">
                   <code>{code}</code>
@@ -114,7 +118,6 @@ function MessageContent({
             );
           }
         }
-        // Regular text
         if (!part.trim()) return null;
         return (
           <span key={i} className="whitespace-pre-wrap break-words">
@@ -123,8 +126,7 @@ function MessageContent({
         );
       })}
 
-      {/* Detail Choice Cards */}
-      {detailOptions && detailOptions.length > 0 && (
+      {isLatestAssistant && detailOptions && detailOptions.length > 0 && (
         <DetailCards
           optionGroups={detailOptions}
           selectedOptions={selectedOptions}
@@ -152,8 +154,9 @@ export function ChatInterface() {
     selectedOptions,
     addSelectedOption,
     iterationCount,
-    incrementIteration,
     pdfBlobUrl,
+    selectedTemplate,
+    selectedTheme,
   } = useCVBuilderStore();
 
   const [inputValue, setInputValue] = useState("");
@@ -161,14 +164,17 @@ export function ChatInterface() {
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const abortControllerRef = useRef<AbortController | null>(null);
-  // Use a ref for the send function to avoid stale closures
   const sendMessageRef = useRef<((content: string, isAutoInit?: boolean, isOptionSelection?: boolean) => Promise<void>) | null>(null);
+
+  const latestAssistantId = useMemo(() => {
+    const assistantMsgs = chatMessages.filter(m => m.role === "assistant");
+    return assistantMsgs.length > 0 ? assistantMsgs[assistantMsgs.length - 1].id : null;
+  }, [chatMessages]);
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [chatMessages]);
 
-  // Core send message function - not using useCallback to avoid stale closures
   const sendMessage = async (
     messageContent?: string,
     isAutoInit = false,
@@ -177,7 +183,6 @@ export function ChatInterface() {
     const content = messageContent || inputValue.trim();
     if (!content) return;
 
-    // Check streaming state from store directly
     const currentStreaming = useCVBuilderStore.getState().isStreaming;
     if (currentStreaming) return;
 
@@ -192,7 +197,6 @@ export function ChatInterface() {
     if (!isAutoInit && !isOptionSelection) setInputValue("");
     setIsStreaming(true);
 
-    // Add placeholder for assistant response
     const assistantMessage: ChatMessage = {
       id: (Date.now() + 1).toString(),
       role: "assistant",
@@ -201,7 +205,6 @@ export function ChatInterface() {
     };
     addChatMessage(assistantMessage);
 
-    // Cancel any existing request
     if (abortControllerRef.current) {
       abortControllerRef.current.abort();
     }
@@ -214,16 +217,21 @@ export function ChatInterface() {
         state.cvText,
         state.referenceCvText,
         state.jobDescription,
-        state.editInstruction
+        state.editInstruction,
+        state.selectedTemplate,
+        state.selectedTheme
       );
 
-      // Build messages for the API
-      const previousMessages = state.chatMessages
+      // Trim message history to avoid slowdown on regeneration
+      const allMessages = state.chatMessages
         .filter((msg) => msg.content !== "")
         .map((msg) => ({
           role: msg.role,
           content: msg.content,
         }));
+
+      // Keep only last N messages to avoid context getting too large
+      const previousMessages = allMessages.slice(-MAX_HISTORY_MESSAGES);
 
       // Make sure the current user message is included
       const lastMsg = previousMessages[previousMessages.length - 1];
@@ -293,13 +301,33 @@ export function ChatInterface() {
                   updateLastAssistantMessage(fullContent, currentOptions || undefined);
                 }
               } catch {
-                // Non-JSON line, might be partial - skip
+                // Non-JSON line, partial data - skip
               }
             }
           }
         }
 
-        // Final extraction of options
+        // Process remaining buffer
+        if (buffer.trim()) {
+          const remainingLines = buffer.split("\n");
+          for (const line of remainingLines) {
+            const trimmed = line.trim();
+            if (trimmed.startsWith("data:")) {
+              const dataStr = trimmed.slice(5).trim();
+              if (dataStr === "[DONE]") continue;
+              try {
+                const data = JSON.parse(dataStr);
+                const delta = data.choices?.[0]?.delta?.content;
+                if (delta) {
+                  fullContent += delta;
+                }
+              } catch {
+                // skip
+              }
+            }
+          }
+        }
+
         const finalOptions = extractDetailOptionsFromResponse(fullContent);
         updateLastAssistantMessage(fullContent, finalOptions || undefined);
 
@@ -336,10 +364,8 @@ export function ChatInterface() {
     }
   };
 
-  // Keep the ref updated
   sendMessageRef.current = sendMessage;
 
-  // Send initial message when workspace loads
   useEffect(() => {
     if (hasInitialized || !actionType) return;
     setHasInitialized(true);
@@ -348,13 +374,11 @@ export function ChatInterface() {
   }, [actionType, hasInitialized]);
 
   const handleOptionSelect = (groupId: string, choiceId: string) => {
-    // Read state from store directly to avoid stale closures
     const state = useCVBuilderStore.getState();
     const lastAssistant = [...state.chatMessages].reverse().find((m) => m.role === "assistant");
     const choiceGroup = lastAssistant?.detailOptions?.find((g) => g.id === groupId);
     const choice = choiceGroup?.choices.find((c) => c.id === choiceId);
 
-    // Update store
     addSelectedOption(groupId, choiceId);
     incrementIteration();
 
@@ -362,7 +386,6 @@ export function ChatInterface() {
       ? `[SELECTION] I chose "${choice.title}" for "${choiceGroup?.label}". ${choice.description}. Please regenerate my CV with this choice applied.`
       : `[SELECTION] Selected option for ${groupId}: ${choiceId}. Please regenerate my CV with this choice applied.`;
 
-    // Use ref to call the current sendMessage function
     sendMessageRef.current?.(selectionMessage, false, true);
   };
 
@@ -375,6 +398,7 @@ export function ChatInterface() {
 
   const handleRegenerate = () => {
     if (isStreaming) return;
+    incrementIteration();
     sendMessage("Please regenerate my CV with different variations for the options.", false, false);
   };
 
@@ -487,6 +511,7 @@ export function ChatInterface() {
                     selectedOptions={selectedOptions}
                     onOptionSelect={handleOptionSelect}
                     isStreaming={isStreaming}
+                    isLatestAssistant={message.id === latestAssistantId}
                   />
                 ) : (
                   <div className="whitespace-pre-wrap break-words">

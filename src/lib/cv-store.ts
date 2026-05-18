@@ -8,6 +8,16 @@ export type ActionType =
   | "edit-sections"
   | "format-only";
 
+export type CVTemplate = "classic" | "modern" | "executive" | "creative";
+
+export type CVTheme =
+  | "emerald"
+  | "navy"
+  | "burgundy"
+  | "slate"
+  | "coral"
+  | "violet";
+
 export interface ChatMessage {
   id: string;
   role: "user" | "assistant";
@@ -71,6 +81,8 @@ interface CVBuilderState {
   editInstruction: string;
   selectedOptions: Record<string, string>;
   iterationCount: number;
+  selectedTemplate: CVTemplate;
+  selectedTheme: CVTheme;
 
   setStage: (stage: AppStage) => void;
   setActionType: (type: ActionType) => void;
@@ -86,6 +98,8 @@ interface CVBuilderState {
   setSelectedOptions: (options: Record<string, string>) => void;
   addSelectedOption: (groupId: string, choiceId: string) => void;
   incrementIteration: () => void;
+  setSelectedTemplate: (template: CVTemplate) => void;
+  setSelectedTheme: (theme: CVTheme) => void;
   resetWorkspace: () => void;
   reset: () => void;
 }
@@ -106,6 +120,8 @@ const initialState = {
   referenceCvText: "",
   jobDescription: "",
   editInstruction: "",
+  selectedTemplate: "classic" as CVTemplate,
+  selectedTheme: "emerald" as CVTheme,
   ...initialWorkspaceState,
 };
 
@@ -143,6 +159,129 @@ export const useCVBuilderStore = create<CVBuilderState>((set) => ({
     })),
   incrementIteration: () =>
     set((state) => ({ iterationCount: state.iterationCount + 1 })),
+  setSelectedTemplate: (template) => set({ selectedTemplate: template }),
+  setSelectedTheme: (theme) => set({ selectedTheme: theme }),
   resetWorkspace: () => set(initialWorkspaceState),
   reset: () => set(initialState),
 }));
+
+// Theme color definitions for use in components and PDF generator
+export const THEME_COLORS: Record<CVTheme, {
+  name: string;
+  primary: [number, number, number];
+  primaryDark: [number, number, number];
+  primaryLight: [number, number, number];
+  accent: [number, number, number];
+  sidebar: [number, number, number];
+  sidebarMuted: [number, number, number];
+  uiClass: string; // Tailwind class for UI preview
+  uiBg: string; // Tailwind bg class
+  uiBorder: string; // Tailwind border class
+  uiText: string; // Tailwind text class
+}> = {
+  emerald: {
+    name: "Emerald",
+    primary: [16, 185, 129],
+    primaryDark: [5, 150, 105],
+    primaryLight: [52, 211, 153],
+    accent: [16, 185, 129],
+    sidebar: [30, 41, 59],
+    sidebarMuted: [148, 163, 184],
+    uiClass: "bg-emerald-500",
+    uiBg: "bg-emerald-500/10",
+    uiBorder: "border-emerald-500/40",
+    uiText: "text-emerald-600 dark:text-emerald-400",
+  },
+  navy: {
+    name: "Navy",
+    primary: [59, 130, 246],
+    primaryDark: [37, 99, 235],
+    primaryLight: [96, 165, 250],
+    accent: [59, 130, 246],
+    sidebar: [15, 23, 42],
+    sidebarMuted: [148, 163, 184],
+    uiClass: "bg-blue-600",
+    uiBg: "bg-blue-500/10",
+    uiBorder: "border-blue-500/40",
+    uiText: "text-blue-600 dark:text-blue-400",
+  },
+  burgundy: {
+    name: "Burgundy",
+    primary: [159, 18, 57],
+    primaryDark: [136, 19, 55],
+    primaryLight: [190, 18, 60],
+    accent: [159, 18, 57],
+    sidebar: [45, 20, 20],
+    sidebarMuted: [180, 160, 160],
+    uiClass: "bg-rose-800",
+    uiBg: "bg-rose-800/10",
+    uiBorder: "border-rose-800/40",
+    uiText: "text-rose-700 dark:text-rose-400",
+  },
+  slate: {
+    name: "Slate",
+    primary: [71, 85, 105],
+    primaryDark: [51, 65, 85],
+    primaryLight: [100, 116, 139],
+    accent: [71, 85, 105],
+    sidebar: [15, 23, 42],
+    sidebarMuted: [148, 163, 184],
+    uiClass: "bg-slate-600",
+    uiBg: "bg-slate-500/10",
+    uiBorder: "border-slate-500/40",
+    uiText: "text-slate-600 dark:text-slate-400",
+  },
+  coral: {
+    name: "Coral",
+    primary: [249, 115, 22],
+    primaryDark: [234, 88, 12],
+    primaryLight: [251, 146, 60],
+    accent: [249, 115, 22],
+    sidebar: [41, 30, 20],
+    sidebarMuted: [180, 160, 150],
+    uiClass: "bg-orange-500",
+    uiBg: "bg-orange-500/10",
+    uiBorder: "border-orange-500/40",
+    uiText: "text-orange-600 dark:text-orange-400",
+  },
+  violet: {
+    name: "Violet",
+    primary: [139, 92, 246],
+    primaryDark: [124, 58, 237],
+    primaryLight: [167, 139, 250],
+    accent: [139, 92, 246],
+    sidebar: [30, 20, 50],
+    sidebarMuted: [170, 160, 190],
+    uiClass: "bg-violet-500",
+    uiBg: "bg-violet-500/10",
+    uiBorder: "border-violet-500/40",
+    uiText: "text-violet-600 dark:text-violet-400",
+  },
+};
+
+export const TEMPLATE_INFO: Record<CVTemplate, {
+  name: string;
+  description: string;
+  preview: string;
+}> = {
+  classic: {
+    name: "Classic Professional",
+    description: "Two-column layout with sidebar for contact & skills, main area for experience",
+    preview: "Traditional sidebar design, ideal for corporate roles",
+  },
+  modern: {
+    name: "Modern Clean",
+    description: "Full-width single column with bold header and clean sections",
+    preview: "Minimalist single-column, great for tech & startups",
+  },
+  executive: {
+    name: "Executive",
+    description: "Top banner with name, balanced two-column layout below",
+    preview: "Premium look for senior & leadership positions",
+  },
+  creative: {
+    name: "Creative Bold",
+    description: "Accent bars, visual sections, and bold typography",
+    preview: "Stand-out design for creative & design roles",
+  },
+};

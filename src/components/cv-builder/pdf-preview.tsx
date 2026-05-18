@@ -7,7 +7,7 @@ import { useCVBuilderStore } from "@/lib/cv-store";
 import { generatePDFFromCVData, compileCVToPDFUrl } from "@/lib/cv-pdf-generator";
 
 export function PDFPreview() {
-  const { currentCVData, pdfBlobUrl, setPdfBlobUrl, iterationCount } = useCVBuilderStore();
+  const { currentCVData, pdfBlobUrl, setPdfBlobUrl, iterationCount, selectedTemplate, selectedTheme } = useCVBuilderStore();
   const [isCompiling, setIsCompiling] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [showCode, setShowCode] = useState(false);
@@ -19,17 +19,16 @@ export function PDFPreview() {
   const compilePDF = useCallback(async () => {
     if (!currentCVData) return;
 
-    // Create a simple hash to avoid recompiling same data
-    const dataHash = JSON.stringify(currentCVData);
+    // Create hash including template and theme to avoid recompiling same data
+    const dataHash = JSON.stringify({ data: currentCVData, template: selectedTemplate, theme: selectedTheme });
     if (dataHash === lastCompiledHashRef.current && pdfBlobUrl) return;
 
     setIsCompiling(true);
     setError(null);
 
     try {
-      const url = await compileCVToPDFUrl(currentCVData);
+      const url = await compileCVToPDFUrl(currentCVData, selectedTemplate, selectedTheme);
       if (url) {
-        // Revoke previous URL
         if (objectUrlRef.current && objectUrlRef.current !== url) {
           URL.revokeObjectURL(objectUrlRef.current);
         }
@@ -45,7 +44,7 @@ export function PDFPreview() {
     } finally {
       setIsCompiling(false);
     }
-  }, [currentCVData, setPdfBlobUrl, pdfBlobUrl]);
+  }, [currentCVData, setPdfBlobUrl, pdfBlobUrl, selectedTemplate, selectedTheme]);
 
   useEffect(() => {
     if (!currentCVData) return;
@@ -56,7 +55,7 @@ export function PDFPreview() {
 
     compileTimeoutRef.current = setTimeout(() => {
       compilePDF();
-    }, 600); // Slightly longer debounce for stability
+    }, 500); // Debounce
 
     return () => {
       if (compileTimeoutRef.current) {
@@ -65,7 +64,15 @@ export function PDFPreview() {
     };
   }, [currentCVData, compilePDF]);
 
-  // Cleanup on unmount
+  // Recompile when template or theme changes
+  useEffect(() => {
+    if (currentCVData && !isCompiling) {
+      // Force recompile by clearing the hash
+      lastCompiledHashRef.current = "";
+      compilePDF();
+    }
+  }, [selectedTemplate, selectedTheme]);
+
   useEffect(() => {
     return () => {
       if (objectUrlRef.current) {
@@ -78,7 +85,7 @@ export function PDFPreview() {
     if (!currentCVData) return;
 
     try {
-      const doc = await generatePDFFromCVData(currentCVData);
+      const doc = await generatePDFFromCVData(currentCVData, selectedTemplate, selectedTheme);
       doc.save(`${currentCVData.name ? currentCVData.name.replace(/\s+/g, "-").toLowerCase() : "professional"}-cv.pdf`);
       setHasDownloaded(true);
       setTimeout(() => setHasDownloaded(false), 3000);
@@ -116,6 +123,9 @@ export function PDFPreview() {
               v{iterationCount + 1}
             </span>
           )}
+          <span className="text-[10px] text-muted-foreground bg-muted/50 px-1.5 py-0.5 rounded capitalize">
+            {selectedTemplate}
+          </span>
         </div>
         <div className="flex items-center gap-1.5">
           <Button

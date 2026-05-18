@@ -2,9 +2,11 @@
 
 import { ChatInterface } from "./chat-interface";
 import { PDFPreview } from "./pdf-preview";
-import { ArrowLeft, Download } from "lucide-react";
+import { ArrowLeft, Download, Palette } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { useCVBuilderStore } from "@/lib/cv-store";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { useCVBuilderStore, type CVTemplate, type CVTheme, THEME_COLORS, TEMPLATE_INFO } from "@/lib/cv-store";
+import { TemplatePicker, ThemePicker } from "./template-theme-picker";
 import {
   ResizableHandle,
   ResizablePanel,
@@ -12,7 +14,7 @@ import {
 } from "@/components/ui/resizable";
 
 export function SplitWorkspace() {
-  const { setStage, currentCVData } = useCVBuilderStore();
+  const { setStage, currentCVData, selectedTemplate, setSelectedTemplate, selectedTheme, setSelectedTheme } = useCVBuilderStore();
 
   return (
     <div className="h-screen flex flex-col bg-background">
@@ -31,6 +33,27 @@ export function SplitWorkspace() {
         <span className="text-sm font-medium text-foreground">
           CV Workspace
         </span>
+
+        {/* Template/Theme Quick Switcher */}
+        <Popover>
+          <PopoverTrigger asChild>
+            <Button
+              variant="ghost"
+              size="sm"
+              className="h-8 text-xs text-muted-foreground hover:text-foreground ml-1"
+            >
+              <Palette className="w-3.5 h-3.5 mr-1.5" />
+              {TEMPLATE_INFO[selectedTemplate].name} · {THEME_COLORS[selectedTheme].name}
+            </Button>
+          </PopoverTrigger>
+          <PopoverContent className="w-80 p-4" align="start">
+            <div className="space-y-4">
+              <TemplatePicker selectedTemplate={selectedTemplate} onSelect={setSelectedTemplate} />
+              <ThemePicker selectedTheme={selectedTheme} onSelect={setSelectedTheme} />
+            </div>
+          </PopoverContent>
+        </Popover>
+
         {currentCVData && (
           <>
             <div className="h-4 w-px bg-border ml-auto" />
