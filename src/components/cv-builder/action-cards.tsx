@@ -142,7 +142,13 @@ export function ActionCards() {
   };
 
   const proceedToWorkspace = (actionType: ActionType) => {
+    // Save template/theme before resetting workspace (read directly from store)
+    const currentTemplate = useCVBuilderStore.getState().selectedTemplate;
+    const currentTheme = useCVBuilderStore.getState().selectedTheme;
     resetWorkspace();
+    // Restore template/theme using store directly (not from hook, to avoid stale closures)
+    useCVBuilderStore.getState().setSelectedTemplate(currentTemplate);
+    useCVBuilderStore.getState().setSelectedTheme(currentTheme);
     setActionType(actionType);
     setStage("workspace");
   };

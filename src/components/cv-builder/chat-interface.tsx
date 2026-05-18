@@ -369,7 +369,8 @@ export function ChatInterface() {
   useEffect(() => {
     if (hasInitialized || !actionType) return;
     setHasInitialized(true);
-    const initialMsg = getInitialMessage(actionType);
+    const state = useCVBuilderStore.getState();
+    const initialMsg = getInitialMessage(actionType, !!state.cvText);
     sendMessage(initialMsg, true);
   }, [actionType, hasInitialized]);
 

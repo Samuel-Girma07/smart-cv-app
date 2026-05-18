@@ -309,18 +309,20 @@ Map the existing text content into the JSON structure. If the content contains o
   }
 }
 
-export function getInitialMessage(actionType: string): string {
+export function getInitialMessage(actionType: string, hasCvText: boolean = false): string {
+  const dataNote = hasCvText ? " I've provided my details above — please generate a complete CV for me right away." : "";
+
   switch (actionType) {
     case "rewrite":
-      return "I'd like you to comprehensively rewrite and enhance my CV. Make it more professional, impactful, and ATS-friendly.";
+      return `I'd like you to comprehensively rewrite and enhance my CV. Make it more professional, impactful, and ATS-friendly.${dataNote}`;
     case "target-job":
-      return "I want to tailor my CV for a specific job position. I'll provide the job description.";
+      return `I want to tailor my CV for a specific job position. I'll provide the job description.${dataNote}`;
     case "edit-sections":
-      return "I'd like to make specific edits to certain sections of my CV.";
+      return `I'd like to make specific edits to certain sections of my CV.${dataNote}`;
     case "format-only":
-      return "Please format my existing CV content into a professional template without changing any of the text.";
+      return `Please format my existing CV content into a professional template without changing any of the text.${dataNote}`;
     default:
-      return "I'd like help with my CV.";
+      return `I'd like help with my CV.${dataNote}`;
   }
 }
 

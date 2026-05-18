@@ -15,6 +15,9 @@ Work Log:
 - Updated pdf-preview.tsx to use selectedTemplate and selectedTheme, recompile on theme/template change
 - Updated split-workspace.tsx with Popover for quick template/theme switching during editing
 - Updated gemini-prompts.ts to accept template/theme params and inject style context into prompts
+- Fixed theme persistence bug: template/theme are saved and restored in proceedToWorkspace using direct store access
+- Updated getInitialMessage to include hasCvText param for auto-generating CV when user provides form data
+- Ran browser tests confirming all features work end-to-end
 - All lint checks pass clean
 
 Stage Summary:
@@ -23,4 +26,24 @@ Stage Summary:
 - 3-step action flow: Action → Customize → Details
 - Interactive fill-in cards for user information input
 - Performance fix: message history trimmed to 20 messages max
-- All code compiles and lint passes
+- Theme persistence fixed: store state properly saved/restored during workspace transition
+- AI auto-generates CV when user submits form data
+- All code compiles, lint passes, and browser tests confirm functionality
+
+---
+Task ID: 2
+Agent: Main Agent
+Task: Browser testing and bug fixes
+
+Work Log:
+- Ran first E2E browser test: all 14 steps passed
+- Found theme persistence bug (template persisted but theme didn't)
+- Fixed by using direct Zustand store access in proceedToWorkspace instead of hook-based setters
+- Ran debug browser test confirming theme now persists correctly
+- Confirmed AI auto-generates CV from form data with updated getInitialMessage
+- Removed debug console.logs
+
+Stage Summary:
+- Theme persistence confirmed working in browser tests
+- All features verified: template selection, theme selection, info input cards, regeneration, PDF preview
+- No crashes or errors in any flow
