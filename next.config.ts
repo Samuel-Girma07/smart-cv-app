@@ -11,6 +11,9 @@ const nextConfig: NextConfig = {
     "@myriaddreamin/typst-ts-web-compiler",
     "z-ai-web-dev-sdk",
   ],
+  allowedDevOrigins: [
+    ".space-z.ai",
+  ],
 };
 
 export default nextConfig;

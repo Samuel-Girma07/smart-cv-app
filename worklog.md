@@ -21,3 +21,24 @@ Stage Summary:
 - All components built: Dashboard, ActionCards, ChatInterface, PDFPreview, SplitWorkspace
 - Page renders HTTP 200, API streams responses correctly
 - Lint passes cleanly
+
+---
+Task ID: 1
+Agent: Main Orchestrator
+Task: Diagnose and fix AI service connection error, update model to moonshotai/Kimi-K2.6
+
+Work Log:
+- Read entire codebase to understand current architecture
+- Identified root cause: API route used raw fetch() instead of z-ai-web-dev-sdk, had no model parameter, and used non-streaming mode (63s response caused client timeout)
+- Rewrote /api/chat/route.ts to use z-ai-web-dev-sdk with streaming enabled and model: moonshotai/Kimi-K2.6
+- Updated chat-interface.tsx to handle SSE streaming responses with progressive content updates
+- Added AbortController for proper request cancellation
+- Fixed cross-origin warning by adding allowedDevOrigins to next.config.ts
+- Verified API streaming works correctly with curl test
+- Lint passes cleanly
+
+Stage Summary:
+- AI service error fixed by switching from raw fetch to z-ai-web-dev-sdk with streaming
+- Model parameter set to moonshotai/Kimi-K2.6 (server routes to available model)
+- Streaming prevents client-side timeouts and provides real-time text updates
+- All pages load with HTTP 200, API returns SSE streams correctly

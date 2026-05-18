@@ -92,6 +92,7 @@ export function ChatInterface() {
   const [hasInitialized, setHasInitialized] = useState(false);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const abortControllerRef = useRef<AbortController | null>(null);
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -133,6 +134,12 @@ export function ChatInterface() {
     };
     addChatMessage(assistantMessage);
 
+    // Cancel any existing request
+    if (abortControllerRef.current) {
+      abortControllerRef.current.abort();
+    }
+    abortControllerRef.current = new AbortController();
+
     try {
       const systemPrompt = buildSystemPrompt(
         actionType || "rewrite",
@@ -142,12 +149,18 @@ export function ChatInterface() {
         editInstruction
       );
 
-      const previousMessages = useCVBuilderStore.getState().chatMessages.map((msg) => ({
-        role: msg.role,
-        content: msg.content,
-      }));
+      const previousMessages = useCVBuilderStore.getState().chatMessages
+        .filter((msg) => msg.content !== "") // skip empty placeholder
+        .map((msg) => ({
+          role: msg.role,
+          content: msg.content,
+        }));
 
-      previousMessages.push({ role: "user", content });
+      // Add the current user message if not already in the list
+      const lastMsg = previousMessages[previousMessages.length - 1];
+      if (!lastMsg || lastMsg.content !== content) {
+        previousMessages.push({ role: "user", content });
+      }
 
       const response = await fetch("/api/chat", {
         method: "POST",
@@ -156,29 +169,89 @@ export function ChatInterface() {
           messages: previousMessages,
           systemPrompt,
         }),
+        signal: abortControllerRef.current.signal,
       });
 
       if (!response.ok) {
-        throw new Error(`API error: ${response.status}`);
+        const errorData = await response.json().catch(() => ({ error: `API error: ${response.status}` }));
+        throw new Error(errorData.error || `API error: ${response.status}`);
       }
 
-      const result = await response.json();
-      const fullContent = result.text || result.error || "No response received";
+      const contentType = response.headers.get("content-type") || "";
 
-      updateLastAssistantMessage(fullContent);
+      if (contentType.includes("text/event-stream") || contentType.includes("text/plain")) {
+        // Handle streaming response
+        const reader = response.body?.getReader();
+        if (!reader) throw new Error("No response body");
+
+        const decoder = new TextDecoder();
+        let fullContent = "";
+        let buffer = "";
+
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+
+          buffer += decoder.decode(value, { stream: true });
+
+          // Parse SSE lines
+          const lines = buffer.split("\n");
+          buffer = lines.pop() || ""; // Keep incomplete line in buffer
+
+          for (const line of lines) {
+            const trimmed = line.trim();
+            if (!trimmed || trimmed.startsWith(":")) continue; // skip empty/comments
+
+            if (trimmed.startsWith("data:")) {
+              const dataStr = trimmed.slice(5).trim();
+              if (dataStr === "[DONE]") continue;
+
+              try {
+                const data = JSON.parse(dataStr);
+                const delta = data.choices?.[0]?.delta?.content;
+                if (delta) {
+                  fullContent += delta;
+                  updateLastAssistantMessage(fullContent);
+                }
+              } catch {
+                // Non-JSON line, might be partial - skip
+              }
+            }
+          }
+        }
+
+        // If no content was streamed, check for the full response
+        if (!fullContent) {
+          updateLastAssistantMessage("No response received from AI. Please try again.");
+        }
+      } else {
+        // Handle non-streaming JSON response
+        const result = await response.json();
+        const fullContent = result.text || result.choices?.[0]?.message?.content || result.error || "No response received";
+        updateLastAssistantMessage(fullContent);
+      }
 
       // Check for Typst code and update preview
-      const typstCode = extractTypstCode(fullContent);
-      if (typstCode) {
-        setCurrentTypstCode(typstCode);
+      const finalContent = useCVBuilderStore.getState().chatMessages;
+      const lastAssistant = [...finalContent].reverse().find((m) => m.role === "assistant");
+      if (lastAssistant?.content) {
+        const typstCode = extractTypstCode(lastAssistant.content);
+        if (typstCode) {
+          setCurrentTypstCode(typstCode);
+        }
       }
     } catch (error) {
+      if (error instanceof Error && error.name === "AbortError") {
+        // Request was cancelled, don't show error
+        return;
+      }
       console.error("Chat error:", error);
       updateLastAssistantMessage(
         "I'm sorry, I encountered an error connecting to the AI service. Please try again."
       );
     } finally {
       setIsStreaming(false);
+      abortControllerRef.current = null;
     }
   };
 
@@ -246,7 +319,7 @@ export function ChatInterface() {
           </div>
         )}
 
-        {chatMessages.map((message, index) => (
+        {chatMessages.map((message) => (
           <motion.div
             key={message.id}
             initial={{ opacity: 0, y: 6 }}

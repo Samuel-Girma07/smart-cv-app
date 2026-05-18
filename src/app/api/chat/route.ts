@@ -1,78 +1,60 @@
-import { NextRequest, NextResponse } from "next/server";
-import fs from "fs";
-import path from "path";
-import os from "os";
+import { NextRequest } from "next/server";
+import ZAI from "z-ai-web-dev-sdk";
 
-function readConfigSync() {
-  const homeDir = os.homedir();
-  const configPaths = [
-    path.join(process.cwd(), ".z-ai-config"),
-    path.join(homeDir, ".z-ai-config"),
-    "/etc/.z-ai-config",
-  ];
-  for (const filePath of configPaths) {
-    try {
-      const configStr = fs.readFileSync(filePath, "utf-8");
-      const config = JSON.parse(configStr);
-      if (config.baseUrl && config.apiKey) return config;
-    } catch { /* continue */ }
+const MODEL = "moonshotai/Kimi-K2.6";
+
+// Create a singleton ZAI instance
+let zaiInstance: ZAI | null = null;
+
+async function getZAI(): Promise<ZAI> {
+  if (!zaiInstance) {
+    zaiInstance = await ZAI.create();
   }
-  return { baseUrl: "", apiKey: "" };
+  return zaiInstance;
 }
-
-const config = readConfigSync();
 
 export async function POST(req: NextRequest) {
   try {
     const { messages, systemPrompt } = await req.json();
     if (!messages || messages.length === 0) {
-      return NextResponse.json({ error: "No messages" }, { status: 400 });
-    }
-    if (!config.baseUrl) {
-      return NextResponse.json({ error: "AI not configured" }, { status: 500 });
+      return new Response(JSON.stringify({ error: "No messages" }), {
+        status: 400,
+        headers: { "Content-Type": "application/json" },
+      });
     }
 
+    const zai = await getZAI();
+
     const fullMessages = [
-      { role: "system", content: systemPrompt },
+      { role: "system" as const, content: systemPrompt },
       ...messages.map((msg: { role: string; content: string }) => ({
-        role: msg.role === "assistant" ? "assistant" : "user",
+        role: (msg.role === "assistant" ? "assistant" : msg.role === "system" ? "system" : "user") as "system" | "user" | "assistant",
         content: msg.content,
       })),
     ];
 
-    const headers: Record<string, string> = {
-      "Content-Type": "application/json",
-      Authorization: `Bearer ${config.apiKey}`,
-      "X-Z-AI-From": "Z",
-    };
-    if (config.chatId) headers["X-Chat-Id"] = config.chatId;
-    if (config.userId) headers["X-User-Id"] = config.userId;
-    if (config.token) headers["X-Token"] = config.token;
+    // Use streaming for better UX
+    const stream = await zai.chat.completions.create({
+      model: MODEL,
+      messages: fullMessages,
+      stream: true,
+      thinking: { type: "disabled" },
+    }) as ReadableStream<Uint8Array>;
 
-    // Use non-streaming mode to avoid memory issues
-    const response = await fetch(`${config.baseUrl}/chat/completions`, {
-      method: "POST",
-      headers,
-      body: JSON.stringify({
-        messages: fullMessages,
-        stream: false,
-        thinking: { type: "disabled" },
-      }),
+    // Forward the SSE stream to the client
+    return new Response(stream, {
+      headers: {
+        "Content-Type": "text/event-stream",
+        "Cache-Control": "no-cache",
+        Connection: "keep-alive",
+      },
     });
-
-    if (!response.ok) {
-      const errorBody = await response.text();
-      return NextResponse.json({ error: `AI API error: ${response.status}` }, { status: 500 });
-    }
-
-    const result = await response.json();
-    const text = result.choices?.[0]?.message?.content || "";
-
-    // Return as simple JSON - the client will handle the display
-    return NextResponse.json({ text });
   } catch (error: unknown) {
     console.error("Chat API error:", error);
     const message = error instanceof Error ? error.message : "Internal server error";
-    return NextResponse.json({ error: message }, { status: 500 });
+    return new Response(JSON.stringify({ error: message }), {
+      status: 500,
+      headers: { "Content-Type": "application/json" },
+    });
   }
 }
