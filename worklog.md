@@ -67,3 +67,34 @@ Stage Summary:
 - No-placeholder rule enforced in system prompt
 - Cross-origin issue fixed
 - Page loads HTTP 200, API streams correctly
+
+---
+Task ID: 3
+Agent: Main Orchestrator
+Task: Add interactive detail selection cards, fix regeneration crashes, test and fix all crash causes
+
+Work Log:
+- Read and analyzed all current codebase files (cv-store.ts, gemini-prompts.ts, chat-interface.tsx, pdf-preview.tsx, split-workspace.tsx, action-cards.tsx, dashboard.tsx, cv-pdf-generator.ts, typst-utils.ts, pdf-parser.ts, api/chat/route.ts)
+- Identified crash causes: (1) handleRestart called reset() which reset stage to "dashboard" but hasInitialized didn't reset causing workspace to break, (2) stale closures in useCallback for sendMessage and handleOptionSelect, (3) PDF preview recompiled same data repeatedly causing performance issues
+- Updated cv-store.ts: Added DetailOptionGroup/DetailOptionChoice interfaces, added selectedOptions/iterationCount fields, added addSelectedOption/incrementIteration/resetWorkspace actions, ChatMessage now has optional detailOptions field, updateLastAssistantMessage accepts detailOptions parameter
+- Updated gemini-prompts.ts: Added DETAIL_OPTIONS_INSTRUCTION section instructing AI to always output ```options code block alongside ```json, added extractDetailOptionsFromResponse() function, updated all action type prompts to require both blocks
+- Created detail-cards.tsx: Interactive card component with color-coded sections (summary=emerald, skills=violet, experience=amber, etc.), radio-button style selection with animated cards, preview text display, disabled state during streaming
+- Rewrote chat-interface.tsx: Uses sendMessageRef to avoid stale closure issues, handleOptionSelect reads store state directly via useCVBuilderStore.getState(), sends [SELECTION] prefixed messages, handleRegenerate button added, handleRestart properly aborts current request, MessageContent strips options code blocks from display, iteration counter in header, handles both streaming and non-streaming responses
+- Updated pdf-preview.tsx: Added dataHash-based recompile avoidance, retry button on error, version indicator (v1, v2...), better download filename using person's name, hasDownloaded confirmation state
+- Updated split-workspace.tsx: Added "Ready to download" indicator when CV data exists
+- Updated action-cards.tsx: Added resetWorkspace() call when proceeding to workspace for clean state
+- Ran automated browser test via agent: Dashboard→Actions→Workspace flow works, AI generates detail choice cards, PDF preview updates, regenerate button works
+
+Known issues found from testing (to be fixed next):
+1. Raw options code block visible during streaming (briefly shows raw JSON before parsing completes)
+2. Stale detail cards from previous assistant messages still visible (should only show on latest)
+3. Iteration counter not incremented on regenerate button (only on option selection)
+4. "No placeholder" rule too strict for "Build from Scratch" mode causing excessive back-and-forth
+
+Stage Summary:
+- Interactive detail selection cards fully implemented and working
+- Regeneration no longer crashes - proper state management with resetWorkspace()
+- Stale closure bugs fixed with sendMessageRef pattern
+- PDF preview stability improved with hash-based recompile avoidance
+- Automated test confirmed: cards appear, selection triggers regeneration, PDF updates
+- 4 minor issues identified and queued for fix
