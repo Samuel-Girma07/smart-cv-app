@@ -26,6 +26,12 @@ import { DetailCards } from "./detail-cards";
 // Maximum chat history sent to AI to avoid slowdown on regeneration
 const MAX_HISTORY_MESSAGES = 20;
 
+// Monotonic counter for unique message IDs (BUG-04 fix)
+let messageIdCounter = 0;
+function nextId(): string {
+  return `msg-${Date.now()}-${++messageIdCounter}`;
+}
+
 function MessageContent({
   content,
   detailOptions,
@@ -109,7 +115,7 @@ function MessageContent({
                     ) : (
                       <Copy className="w-3.5 h-3.5" />
                     )}
-                    </button>
+                  </button>
                 </div>
                 <pre className="text-xs font-mono bg-black/5 dark:bg-white/5 rounded-b-lg p-3 overflow-x-auto max-h-64">
                   <code>{code}</code>
@@ -165,6 +171,8 @@ export function ChatInterface() {
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const abortControllerRef = useRef<AbortController | null>(null);
   const sendMessageRef = useRef<((content: string, isAutoInit?: boolean, isOptionSelection?: boolean) => Promise<void>) | null>(null);
+  // Track last options extraction time to throttle during streaming (BUG-05 fix)
+  const lastOptionsExtractionRef = useRef(0);
 
   const latestAssistantId = useMemo(() => {
     const assistantMsgs = chatMessages.filter(m => m.role === "assistant");
@@ -187,7 +195,7 @@ export function ChatInterface() {
     if (currentStreaming) return;
 
     const userMessage: ChatMessage = {
-      id: Date.now().toString(),
+      id: nextId(), // BUG-04 fix: unique IDs
       role: "user",
       content,
       timestamp: new Date(),
@@ -198,7 +206,7 @@ export function ChatInterface() {
     setIsStreaming(true);
 
     const assistantMessage: ChatMessage = {
-      id: (Date.now() + 1).toString(),
+      id: nextId(),
       role: "assistant",
       content: "",
       timestamp: new Date(),
@@ -239,15 +247,21 @@ export function ChatInterface() {
         previousMessages.push({ role: "user", content });
       }
 
-      // Add context about selected options if this is an option selection
+      // BUG-12 fix: Convert system context to user message to avoid model compatibility issues
       if (Object.keys(state.selectedOptions).length > 0 && isOptionSelection) {
         const optionsSummary = Object.entries(state.selectedOptions)
           .map(([groupId, choiceId]) => `  - ${groupId}: ${choiceId}`)
           .join("\n");
-        previousMessages.push({
-          role: "system" as const,
-          content: `The user has selected these options so far:\n${optionsSummary}\nIncorporate ALL selected choices into the regenerated CV.`,
-        });
+        // Append to the last user message instead of injecting a system message
+        const lastIdx = previousMessages.length - 1;
+        if (lastIdx >= 0 && previousMessages[lastIdx].role === "user") {
+          previousMessages[lastIdx].content += `\n\n[CONTEXT] My selected options:\n${optionsSummary}\nPlease incorporate ALL selected choices into the regenerated CV.`;
+        } else {
+          previousMessages.push({
+            role: "user",
+            content: `[CONTEXT] My selected options:\n${optionsSummary}\nPlease incorporate ALL selected choices into the regenerated CV.`,
+          });
+        }
       }
 
       const response = await fetch("/api/chat", {
@@ -297,8 +311,21 @@ export function ChatInterface() {
                 const delta = data.choices?.[0]?.delta?.content;
                 if (delta) {
                   fullContent += delta;
-                  const currentOptions = extractDetailOptionsFromResponse(fullContent);
-                  updateLastAssistantMessage(fullContent, currentOptions || undefined);
+
+                  // BUG-05 fix: Throttle options extraction to max once per 500ms
+                  const now = Date.now();
+                  const shouldExtract = now - lastOptionsExtractionRef.current > 500;
+                  // Also extract if options block closing fence is detected
+                  const hasClosingFence = fullContent.includes("```options") && fullContent.lastIndexOf("```") > fullContent.indexOf("```options") + 10;
+
+                  if (shouldExtract || hasClosingFence) {
+                    lastOptionsExtractionRef.current = now;
+                    const currentOptions = extractDetailOptionsFromResponse(fullContent);
+                    updateLastAssistantMessage(fullContent, currentOptions || undefined);
+                  } else {
+                    // Just update text content without extracting options
+                    updateLastAssistantMessage(fullContent);
+                  }
                 }
               } catch {
                 // Non-JSON line, partial data - skip
@@ -328,6 +355,7 @@ export function ChatInterface() {
           }
         }
 
+        // Final extraction
         const finalOptions = extractDetailOptionsFromResponse(fullContent);
         updateLastAssistantMessage(fullContent, finalOptions || undefined);
 
@@ -352,6 +380,8 @@ export function ChatInterface() {
       }
     } catch (error) {
       if (error instanceof Error && error.name === "AbortError") {
+        // BUG-06 fix: Ensure isStreaming is reset after abort
+        setIsStreaming(false);
         return;
       }
       console.error("Chat error:", error);
@@ -364,7 +394,10 @@ export function ChatInterface() {
     }
   };
 
-  sendMessageRef.current = sendMessage;
+  // BUG-21 fix: Assign ref inside useEffect
+  useEffect(() => {
+    sendMessageRef.current = sendMessage;
+  });
 
   useEffect(() => {
     if (hasInitialized || !actionType) return;
@@ -408,12 +441,15 @@ export function ChatInterface() {
       if (abortControllerRef.current) {
         abortControllerRef.current.abort();
       }
+      // BUG-06 fix: Explicitly stop streaming before reset
+      setIsStreaming(false);
     }
     useCVBuilderStore.getState().reset();
   };
 
   const formatTime = (date: Date) => {
-    return new Date(date).toLocaleTimeString([], {
+    const d = date instanceof Date ? date : new Date(date);
+    return d.toLocaleTimeString([], {
       hour: "2-digit",
       minute: "2-digit",
     });

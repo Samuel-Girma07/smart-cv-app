@@ -143,6 +143,13 @@ function generateClassicTemplate(cvData: CVData, jsPDFClass: typeof jsPDF, theme
         skillX = sidebarLeft + 2;
         skillY += 8;
       }
+      if (skillY > pageHeight - 12) {
+        doc.addPage();
+        doc.setFillColor(...colors.sidebar);
+        doc.rect(0, 0, sidebarWidth, pageHeight, "F");
+        skillY = 12;
+        skillX = sidebarLeft + 2;
+      }
       doc.setFillColor(51, 65, 85);
       doc.roundedRect(skillX, skillY - 3.2, pillWidth, 5.5, 1.5, 1.5, "F");
       doc.setTextColor(255, 255, 255);
@@ -533,6 +540,16 @@ function generateExecutiveTemplate(cvData: CVData, jsPDFClass: typeof jsPDF, the
     return false;
   }
 
+  function checkColumnPageBreak(colY: number, needed: number): number {
+    if (colY + needed > pageHeight - 15) {
+      doc.addPage();
+      doc.setFillColor(...colors.sidebar);
+      doc.rect(0, 0, pageWidth, 3, "F");
+      return 12;
+    }
+    return colY;
+  }
+
   // Top banner area
   const bannerHeight = cvData.name ? 42 : 10;
   doc.setFillColor(...colors.sidebar);
@@ -579,6 +596,7 @@ function generateExecutiveTemplate(cvData: CVData, jsPDFClass: typeof jsPDF, the
 
   // Left column: Experience + Education
   if (cvData.summary) {
+    col1Y = checkColumnPageBreak(col1Y, 15);
     drawExecSection(doc, "PROFESSIONAL SUMMARY", col1Y, col1Left, col1Width, colors);
     col1Y += 9;
     setFont(doc, "normal");
@@ -590,11 +608,12 @@ function generateExecutiveTemplate(cvData: CVData, jsPDFClass: typeof jsPDF, the
   }
 
   if (cvData.experience.length > 0) {
+    col1Y = checkColumnPageBreak(col1Y, 15);
     drawExecSection(doc, "PROFESSIONAL EXPERIENCE", col1Y, col1Left, col1Width, colors);
     col1Y += 9;
     for (let i = 0; i < cvData.experience.length; i++) {
       const exp = cvData.experience[i];
-      if (col1Y > pageHeight - 20) { doc.addPage(); col1Y = 20; }
+      col1Y = checkColumnPageBreak(col1Y, 20);
 
       setFont(doc, "bold");
       doc.setFontSize(10);
@@ -617,7 +636,7 @@ function generateExecutiveTemplate(cvData: CVData, jsPDFClass: typeof jsPDF, the
       }
 
       for (const bullet of exp.bullets) {
-        if (col1Y > pageHeight - 20) { doc.addPage(); col1Y = 20; }
+        col1Y = checkColumnPageBreak(col1Y, 8);
         setFont(doc, "normal");
         doc.setFontSize(8.5);
         doc.setTextColor(50, 50, 50);
@@ -631,10 +650,11 @@ function generateExecutiveTemplate(cvData: CVData, jsPDFClass: typeof jsPDF, the
   }
 
   if (cvData.education.length > 0) {
+    col1Y = checkColumnPageBreak(col1Y, 15);
     drawExecSection(doc, "EDUCATION", col1Y, col1Left, col1Width, colors);
     col1Y += 9;
     for (const edu of cvData.education) {
-      if (col1Y > pageHeight - 20) { doc.addPage(); col1Y = 20; }
+      col1Y = checkColumnPageBreak(col1Y, 14);
       setFont(doc, "bold");
       doc.setFontSize(9.5);
       doc.setTextColor(15, 23, 42);
@@ -666,11 +686,12 @@ function generateExecutiveTemplate(cvData: CVData, jsPDFClass: typeof jsPDF, the
 
   // Right column: Skills + Certifications
   if (cvData.skills.length > 0) {
+    col2Y = checkColumnPageBreak(col2Y, 15);
     drawExecSection(doc, "SKILLS", col2Y, col2Left, col2Width, colors);
     col2Y += 9;
     const uniqueSkills = [...new Set(cvData.skills)];
     for (const skill of uniqueSkills) {
-      if (col2Y > pageHeight - 20) { doc.addPage(); col2Y = 20; }
+      col2Y = checkColumnPageBreak(col2Y, 8);
       setFont(doc, "normal");
       doc.setFontSize(8.5);
       doc.setTextColor(50, 50, 50);
@@ -685,10 +706,11 @@ function generateExecutiveTemplate(cvData: CVData, jsPDFClass: typeof jsPDF, the
   }
 
   if (cvData.certifications.length > 0) {
+    col2Y = checkColumnPageBreak(col2Y, 15);
     drawExecSection(doc, "CERTIFICATIONS", col2Y, col2Left, col2Width, colors);
     col2Y += 9;
     for (const cert of cvData.certifications) {
-      if (col2Y > pageHeight - 20) { doc.addPage(); col2Y = 20; }
+      col2Y = checkColumnPageBreak(col2Y, 10);
       setFont(doc, "bold");
       doc.setFontSize(8.5);
       doc.setTextColor(15, 23, 42);
@@ -782,7 +804,7 @@ function generateCreativeTemplate(cvData: CVData, jsPDFClass: typeof jsPDF, them
     // Light background for summary
     const summaryLines = doc.splitTextToSize(cvData.summary, contentWidth - 8);
     const summaryHeight = summaryLines.length * 4.5 + 8;
-    doc.setFillColor(...colors.primaryLight.map(c => Math.min(255, c + 200)) as [number, number, number]);
+    doc.setFillColor(...colors.primaryLight.map(c => Math.min(245, c + 60)) as [number, number, number]);
     doc.roundedRect(margin, y - 3, contentWidth, summaryHeight, 2, 2, "F");
 
     setFont(doc, "normal");
@@ -858,9 +880,11 @@ function generateCreativeTemplate(cvData: CVData, jsPDFClass: typeof jsPDF, them
     const leftX = margin;
     const rightX = margin + halfWidth + 8;
 
+    let eduY = y;
+    let skillY = y;
     if (hasEdu) {
       drawCreativeSection(doc, "EDUCATION", y, leftX, halfWidth, colors);
-      let eduY = y + 9;
+      eduY = y + 9;
       for (const edu of cvData.education) {
         checkPageBreak(12);
         setFont(doc, "bold");
@@ -888,7 +912,7 @@ function generateCreativeTemplate(cvData: CVData, jsPDFClass: typeof jsPDF, them
 
     if (hasSkills) {
       drawCreativeSection(doc, "SKILLS", y, rightX, halfWidth, colors);
-      let skillY = y + 9;
+      skillY = y + 9;
       const uniqueSkills = [...new Set(cvData.skills)];
       let skillX = rightX;
       for (const skill of uniqueSkills) {
@@ -908,7 +932,7 @@ function generateCreativeTemplate(cvData: CVData, jsPDFClass: typeof jsPDF, them
         skillX += pillWidth + 2;
       }
     }
-    y += 40;
+    y = Math.max(eduY, skillY) + 8;
   }
 
   // Certifications

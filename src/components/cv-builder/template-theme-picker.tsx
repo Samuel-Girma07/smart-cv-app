@@ -43,16 +43,16 @@ export function TemplatePicker({ selectedTemplate, onSelect }: TemplatePickerPro
           const isSelected = selectedTemplate === template;
 
           return (
-            <motion.button
+            <button
               key={template}
+              type="button"
+              data-template={template}
               onClick={() => onSelect(template)}
               className={`relative text-left rounded-xl border-2 p-4 transition-all duration-200 ${
                 isSelected
                   ? "border-emerald-500 bg-emerald-500/5 shadow-sm"
                   : "border-border hover:border-foreground/20 hover:shadow-sm"
               }`}
-              whileHover={{ scale: 1.02 }}
-              whileTap={{ scale: 0.98 }}
             >
               {isSelected && (
                 <div className="absolute top-2 right-2 w-5 h-5 rounded-full bg-emerald-500 text-white flex items-center justify-center">
@@ -72,7 +72,7 @@ export function TemplatePicker({ selectedTemplate, onSelect }: TemplatePickerPro
               <Badge variant="secondary" className="text-[10px] mt-1.5 px-1.5 py-0">
                 {desc.bestFor}
               </Badge>
-            </motion.button>
+            </button>
           );
         })}
       </div>
@@ -103,16 +103,16 @@ export function ThemePicker({ selectedTheme, onSelect }: ThemePickerProps) {
           const isSelected = selectedTheme === theme;
 
           return (
-            <motion.button
+            <button
               key={theme}
+              type="button"
+              data-theme={theme}
               onClick={() => onSelect(theme)}
               className={`relative text-left rounded-lg border-2 p-3 transition-all duration-200 ${
                 isSelected
                   ? "border-current shadow-sm"
                   : "border-border hover:border-foreground/20"
               } ${isSelected ? colors.uiBorder : ""}`}
-              whileHover={{ scale: 1.03 }}
-              whileTap={{ scale: 0.97 }}
             >
               {isSelected && (
                 <div className="absolute top-1.5 right-1.5 w-4 h-4 rounded-full bg-white shadow flex items-center justify-center">
@@ -129,7 +129,7 @@ export function ThemePicker({ selectedTheme, onSelect }: ThemePickerProps) {
                 <div className={`h-1.5 flex-1 rounded-full ${colors.uiClass}`} />
                 <div className="h-1.5 w-3 rounded-full bg-muted" />
               </div>
-            </motion.button>
+            </button>
           );
         })}
       </div>

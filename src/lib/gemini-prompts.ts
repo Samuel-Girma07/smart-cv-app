@@ -502,7 +502,7 @@ function normalizeCVData(data: unknown): CVData | null {
     };
   }).filter(c => c.name);
 
-  if (!name && experience.length === 0 && education.length === 0) {
+  if (!name && experience.length === 0 && education.length === 0 && skills.length === 0 && certifications.length === 0) {
     return null;
   }
 

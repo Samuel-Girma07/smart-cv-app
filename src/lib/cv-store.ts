@@ -149,7 +149,13 @@ export const useCVBuilderStore = create<CVBuilderState>((set) => ({
     }),
   setIsStreaming: (streaming) => set({ isStreaming: streaming }),
   setCurrentCVData: (data) => set({ currentCVData: data }),
-  setPdfBlobUrl: (url) => set({ pdfBlobUrl: url }),
+  setPdfBlobUrl: (url) => set((state) => {
+    // BUG-01 fix: Revoke previous blob URL to prevent memory leak
+    if (state.pdfBlobUrl && state.pdfBlobUrl !== url) {
+      try { URL.revokeObjectURL(state.pdfBlobUrl); } catch { /* ignore */ }
+    }
+    return { pdfBlobUrl: url };
+  }),
   setJobDescription: (desc) => set({ jobDescription: desc }),
   setEditInstruction: (instruction) => set({ editInstruction: instruction }),
   setSelectedOptions: (options) => set({ selectedOptions: options }),

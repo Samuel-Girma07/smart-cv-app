@@ -92,14 +92,13 @@ function ChoiceCard({
   onSelect: () => void;
 }) {
   return (
-    <motion.button
+    <button
+      type="button"
       onClick={onSelect}
       disabled={disabled}
       className={`w-full text-left transition-all duration-200 ${
         disabled ? "opacity-50 cursor-not-allowed" : "cursor-pointer"
       }`}
-      whileHover={!disabled ? { scale: 1.01 } : undefined}
-      whileTap={!disabled ? { scale: 0.99 } : undefined}
     >
       <Card
         className={`transition-all duration-200 overflow-hidden ${
@@ -137,6 +136,6 @@ function ChoiceCard({
           </div>
         </CardContent>
       </Card>
-    </motion.button>
+    </button>
   );
 }

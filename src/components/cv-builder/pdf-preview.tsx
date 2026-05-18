@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useRef, useCallback } from "react";
+import { useEffect, useState, useRef } from "react";
 import { Download, FileText, Loader2, AlertCircle, Code, CheckCircle2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useCVBuilderStore } from "@/lib/cv-store";
@@ -15,20 +15,30 @@ export function PDFPreview() {
   const compileTimeoutRef = useRef<NodeJS.Timeout | null>(null);
   const objectUrlRef = useRef<string | null>(null);
   const lastCompiledHashRef = useRef<string>("");
+  const isCompilingRef = useRef(false);
 
-  const compilePDF = useCallback(async () => {
-    if (!currentCVData) return;
+  // Single compile function - reads state from store to avoid stale closures
+  const compilePDF = async () => {
+    const state = useCVBuilderStore.getState();
+    const cvData = state.currentCVData;
+    const template = state.selectedTemplate;
+    const theme = state.selectedTheme;
+    const currentBlobUrl = state.pdfBlobUrl;
 
-    // Create hash including template and theme to avoid recompiling same data
-    const dataHash = JSON.stringify({ data: currentCVData, template: selectedTemplate, theme: selectedTheme });
-    if (dataHash === lastCompiledHashRef.current && pdfBlobUrl) return;
+    if (!cvData) return;
+    if (isCompilingRef.current) return; // Prevent double-compile
 
+    const dataHash = JSON.stringify({ data: cvData, template, theme });
+    if (dataHash === lastCompiledHashRef.current && currentBlobUrl) return;
+
+    isCompilingRef.current = true;
     setIsCompiling(true);
     setError(null);
 
     try {
-      const url = await compileCVToPDFUrl(currentCVData, selectedTemplate, selectedTheme);
+      const url = await compileCVToPDFUrl(cvData, template, theme);
       if (url) {
+        // Revoke previous URL to prevent memory leak (BUG-01 fix)
         if (objectUrlRef.current && objectUrlRef.current !== url) {
           URL.revokeObjectURL(objectUrlRef.current);
         }
@@ -42,10 +52,12 @@ export function PDFPreview() {
       console.error("Compilation error:", err);
       setError("An error occurred during PDF generation. Please try regenerating your CV.");
     } finally {
+      isCompilingRef.current = false;
       setIsCompiling(false);
     }
-  }, [currentCVData, setPdfBlobUrl, pdfBlobUrl, selectedTemplate, selectedTheme]);
+  };
 
+  // Merged single effect for all compile triggers (BUG-15 fix)
   useEffect(() => {
     if (!currentCVData) return;
 
@@ -53,26 +65,19 @@ export function PDFPreview() {
       clearTimeout(compileTimeoutRef.current);
     }
 
+    // Debounce: short delay for data changes, immediate for template/theme changes
     compileTimeoutRef.current = setTimeout(() => {
       compilePDF();
-    }, 500); // Debounce
+    }, 400);
 
     return () => {
       if (compileTimeoutRef.current) {
         clearTimeout(compileTimeoutRef.current);
       }
     };
-  }, [currentCVData, compilePDF]);
+  }, [currentCVData, selectedTemplate, selectedTheme]);
 
-  // Recompile when template or theme changes
-  useEffect(() => {
-    if (currentCVData && !isCompiling) {
-      // Force recompile by clearing the hash
-      lastCompiledHashRef.current = "";
-      compilePDF();
-    }
-  }, [selectedTemplate, selectedTheme]);
-
+  // Cleanup on unmount (BUG-01 fix)
   useEffect(() => {
     return () => {
       if (objectUrlRef.current) {
@@ -212,7 +217,15 @@ export function PDFPreview() {
             src={pdfBlobUrl}
             className="w-full h-full border-0"
             title="CV Preview"
-          />
+          >
+            <p className="text-muted-foreground text-sm p-4">
+              Your browser does not support inline PDF preview.{" "}
+              <button onClick={handleDownload} className="text-emerald-600 underline">
+                Download the PDF
+              </button>{" "}
+              instead.
+            </p>
+          </iframe>
         ) : (
           <div className="flex flex-col items-center justify-center h-full text-center p-8">
             <Loader2 className="w-8 h-8 text-emerald-500 animate-spin mb-3" />

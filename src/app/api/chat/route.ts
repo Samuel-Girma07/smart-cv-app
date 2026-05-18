@@ -3,6 +3,9 @@ import ZAI from "z-ai-web-dev-sdk";
 
 const MODEL = "moonshotai/Kimi-K2.6";
 
+// BUG-13 fix: Limit request body size
+const MAX_BODY_SIZE = 1024 * 1024; // 1MB
+
 // Create a singleton ZAI instance
 let zaiInstance: ZAI | null = null;
 
@@ -15,7 +18,25 @@ async function getZAI(): Promise<ZAI> {
 
 export async function POST(req: NextRequest) {
   try {
-    const { messages, systemPrompt } = await req.json();
+    // BUG-13 fix: Check content length before parsing
+    const contentLength = req.headers.get("content-length");
+    if (contentLength && parseInt(contentLength, 10) > MAX_BODY_SIZE) {
+      return new Response(JSON.stringify({ error: "Request body too large" }), {
+        status: 413,
+        headers: { "Content-Type": "application/json" },
+      });
+    }
+
+    const rawBody = await req.text();
+
+    if (rawBody.length > MAX_BODY_SIZE) {
+      return new Response(JSON.stringify({ error: "Request body too large" }), {
+        status: 413,
+        headers: { "Content-Type": "application/json" },
+      });
+    }
+
+    const { messages, systemPrompt } = JSON.parse(rawBody);
     if (!messages || messages.length === 0) {
       return new Response(JSON.stringify({ error: "No messages" }), {
         status: 400,
