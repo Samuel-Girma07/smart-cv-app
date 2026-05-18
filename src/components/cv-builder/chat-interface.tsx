@@ -10,17 +10,39 @@ import {
   RotateCcw,
   Copy,
   Check,
+  RefreshCw,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
-import { useCVBuilderStore, type ChatMessage } from "@/lib/cv-store";
-import { buildSystemPrompt, getInitialMessage, extractCVDataFromResponse } from "@/lib/gemini-prompts";
+import { useCVBuilderStore, type ChatMessage, type DetailOptionGroup } from "@/lib/cv-store";
+import {
+  buildSystemPrompt,
+  getInitialMessage,
+  extractCVDataFromResponse,
+  extractDetailOptionsFromResponse,
+} from "@/lib/gemini-prompts";
+import { DetailCards } from "./detail-cards";
 
-function MessageContent({ content }: { content: string }) {
+function MessageContent({
+  content,
+  detailOptions,
+  selectedOptions,
+  onOptionSelect,
+  isStreaming,
+}: {
+  content: string;
+  detailOptions?: DetailOptionGroup[];
+  selectedOptions: Record<string, string>;
+  onOptionSelect: (groupId: string, choiceId: string) => void;
+  isStreaming: boolean;
+}) {
   const [copied, setCopied] = useState(false);
 
+  // Strip options code blocks from displayed text
+  const displayContent = content.replace(/```options\s*\n[\s\S]*?```/g, "").trim();
+
   // Split content into text and code blocks
-  const parts = content.split(/(```\w*\n[\s\S]*?```)/g);
+  const parts = displayContent.split(/(```\w*\n[\s\S]*?```)/g);
 
   const handleCopy = (text: string) => {
     navigator.clipboard.writeText(text);
@@ -36,6 +58,37 @@ function MessageContent({ content }: { content: string }) {
           if (match) {
             const lang = match[1];
             const code = match[2].trim();
+
+            // Don't render options blocks as code (they're shown as cards)
+            if (lang === "options") return null;
+
+            // For JSON blocks, show a compact indicator
+            if (lang === "json") {
+              return (
+                <div key={i} className="relative group my-2">
+                  <div className="flex items-center justify-between px-3 py-1.5 bg-black/5 dark:bg-white/5 rounded-t-lg border-b border-border">
+                    <span className="text-[10px] font-mono text-muted-foreground uppercase tracking-wide">
+                      CV Data
+                    </span>
+                    <button
+                      onClick={() => handleCopy(code)}
+                      className="text-muted-foreground hover:text-foreground transition-colors"
+                      title="Copy code"
+                    >
+                      {copied ? (
+                        <Check className="w-3.5 h-3.5 text-emerald-500" />
+                      ) : (
+                        <Copy className="w-3.5 h-3.5" />
+                      )}
+                    </button>
+                  </div>
+                  <pre className="text-xs font-mono bg-black/5 dark:bg-white/5 rounded-b-lg p-3 overflow-x-auto max-h-32">
+                    <code>{code.length > 500 ? code.slice(0, 500) + "\n..." : code}</code>
+                  </pre>
+                </div>
+              );
+            }
+
             return (
               <div key={i} className="relative group my-2">
                 <div className="flex items-center justify-between px-3 py-1.5 bg-black/5 dark:bg-white/5 rounded-t-lg border-b border-border">
@@ -62,12 +115,23 @@ function MessageContent({ content }: { content: string }) {
           }
         }
         // Regular text
+        if (!part.trim()) return null;
         return (
           <span key={i} className="whitespace-pre-wrap break-words">
             {part}
           </span>
         );
       })}
+
+      {/* Detail Choice Cards */}
+      {detailOptions && detailOptions.length > 0 && (
+        <DetailCards
+          optionGroups={detailOptions}
+          selectedOptions={selectedOptions}
+          onSelect={onOptionSelect}
+          disabled={isStreaming}
+        />
+      )}
     </div>
   );
 }
@@ -85,6 +149,11 @@ export function ChatInterface() {
     jobDescription,
     editInstruction,
     setCurrentCVData,
+    selectedOptions,
+    addSelectedOption,
+    iterationCount,
+    incrementIteration,
+    pdfBlobUrl,
   } = useCVBuilderStore();
 
   const [inputValue, setInputValue] = useState("");
@@ -92,26 +161,25 @@ export function ChatInterface() {
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const abortControllerRef = useRef<AbortController | null>(null);
+  // Use a ref for the send function to avoid stale closures
+  const sendMessageRef = useRef<((content: string, isAutoInit?: boolean, isOptionSelection?: boolean) => Promise<void>) | null>(null);
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [chatMessages]);
 
-  // Send initial message when workspace loads
-  useEffect(() => {
-    if (hasInitialized || !actionType) return;
-    setHasInitialized(true);
-
-    const initialMsg = getInitialMessage(actionType);
-    handleSendMessage(initialMsg, true);
-  }, [actionType, hasInitialized]);
-
-  const handleSendMessage = async (
+  // Core send message function - not using useCallback to avoid stale closures
+  const sendMessage = async (
     messageContent?: string,
-    isAutoInit = false
+    isAutoInit = false,
+    isOptionSelection = false
   ) => {
     const content = messageContent || inputValue.trim();
-    if (!content || isStreaming) return;
+    if (!content) return;
+
+    // Check streaming state from store directly
+    const currentStreaming = useCVBuilderStore.getState().isStreaming;
+    if (currentStreaming) return;
 
     const userMessage: ChatMessage = {
       id: Date.now().toString(),
@@ -121,7 +189,7 @@ export function ChatInterface() {
     };
 
     addChatMessage(userMessage);
-    if (!isAutoInit) setInputValue("");
+    if (!isAutoInit && !isOptionSelection) setInputValue("");
     setIsStreaming(true);
 
     // Add placeholder for assistant response
@@ -140,25 +208,38 @@ export function ChatInterface() {
     abortControllerRef.current = new AbortController();
 
     try {
+      const state = useCVBuilderStore.getState();
       const systemPrompt = buildSystemPrompt(
-        actionType || "rewrite",
-        cvText,
-        referenceCvText,
-        jobDescription,
-        editInstruction
+        state.actionType || "rewrite",
+        state.cvText,
+        state.referenceCvText,
+        state.jobDescription,
+        state.editInstruction
       );
 
-      const previousMessages = useCVBuilderStore.getState().chatMessages
-        .filter((msg) => msg.content !== "") // skip empty placeholder
+      // Build messages for the API
+      const previousMessages = state.chatMessages
+        .filter((msg) => msg.content !== "")
         .map((msg) => ({
           role: msg.role,
           content: msg.content,
         }));
 
-      // Add the current user message if not already in the list
+      // Make sure the current user message is included
       const lastMsg = previousMessages[previousMessages.length - 1];
       if (!lastMsg || lastMsg.content !== content) {
         previousMessages.push({ role: "user", content });
+      }
+
+      // Add context about selected options if this is an option selection
+      if (Object.keys(state.selectedOptions).length > 0 && isOptionSelection) {
+        const optionsSummary = Object.entries(state.selectedOptions)
+          .map(([groupId, choiceId]) => `  - ${groupId}: ${choiceId}`)
+          .join("\n");
+        previousMessages.push({
+          role: "system" as const,
+          content: `The user has selected these options so far:\n${optionsSummary}\nIncorporate ALL selected choices into the regenerated CV.`,
+        });
       }
 
       const response = await fetch("/api/chat", {
@@ -179,7 +260,6 @@ export function ChatInterface() {
       const contentType = response.headers.get("content-type") || "";
 
       if (contentType.includes("text/event-stream") || contentType.includes("text/plain")) {
-        // Handle streaming response
         const reader = response.body?.getReader();
         if (!reader) throw new Error("No response body");
 
@@ -193,13 +273,12 @@ export function ChatInterface() {
 
           buffer += decoder.decode(value, { stream: true });
 
-          // Parse SSE lines
           const lines = buffer.split("\n");
-          buffer = lines.pop() || ""; // Keep incomplete line in buffer
+          buffer = lines.pop() || "";
 
           for (const line of lines) {
             const trimmed = line.trim();
-            if (!trimmed || trimmed.startsWith(":")) continue; // skip empty/comments
+            if (!trimmed || trimmed.startsWith(":")) continue;
 
             if (trimmed.startsWith("data:")) {
               const dataStr = trimmed.slice(5).trim();
@@ -210,7 +289,8 @@ export function ChatInterface() {
                 const delta = data.choices?.[0]?.delta?.content;
                 if (delta) {
                   fullContent += delta;
-                  updateLastAssistantMessage(fullContent);
+                  const currentOptions = extractDetailOptionsFromResponse(fullContent);
+                  updateLastAssistantMessage(fullContent, currentOptions || undefined);
                 }
               } catch {
                 // Non-JSON line, might be partial - skip
@@ -219,19 +299,23 @@ export function ChatInterface() {
           }
         }
 
+        // Final extraction of options
+        const finalOptions = extractDetailOptionsFromResponse(fullContent);
+        updateLastAssistantMessage(fullContent, finalOptions || undefined);
+
         if (!fullContent) {
           updateLastAssistantMessage("No response received from AI. Please try again.");
         }
       } else {
-        // Handle non-streaming JSON response
         const result = await response.json();
         const fullContent = result.text || result.choices?.[0]?.message?.content || result.error || "No response received";
-        updateLastAssistantMessage(fullContent);
+        const finalOptions = extractDetailOptionsFromResponse(fullContent);
+        updateLastAssistantMessage(fullContent, finalOptions || undefined);
       }
 
       // Extract CV data from the AI response and update preview
-      const finalContent = useCVBuilderStore.getState().chatMessages;
-      const lastAssistant = [...finalContent].reverse().find((m) => m.role === "assistant");
+      const finalMessages = useCVBuilderStore.getState().chatMessages;
+      const lastAssistant = [...finalMessages].reverse().find((m) => m.role === "assistant");
       if (lastAssistant?.content) {
         const cvData = extractCVDataFromResponse(lastAssistant.content);
         if (cvData) {
@@ -244,7 +328,7 @@ export function ChatInterface() {
       }
       console.error("Chat error:", error);
       updateLastAssistantMessage(
-        "I'm sorry, I encountered an error connecting to the AI service. Please try again."
+        "I encountered an error. Please try again or click the regenerate button."
       );
     } finally {
       setIsStreaming(false);
@@ -252,15 +336,54 @@ export function ChatInterface() {
     }
   };
 
+  // Keep the ref updated
+  sendMessageRef.current = sendMessage;
+
+  // Send initial message when workspace loads
+  useEffect(() => {
+    if (hasInitialized || !actionType) return;
+    setHasInitialized(true);
+    const initialMsg = getInitialMessage(actionType);
+    sendMessage(initialMsg, true);
+  }, [actionType, hasInitialized]);
+
+  const handleOptionSelect = (groupId: string, choiceId: string) => {
+    // Read state from store directly to avoid stale closures
+    const state = useCVBuilderStore.getState();
+    const lastAssistant = [...state.chatMessages].reverse().find((m) => m.role === "assistant");
+    const choiceGroup = lastAssistant?.detailOptions?.find((g) => g.id === groupId);
+    const choice = choiceGroup?.choices.find((c) => c.id === choiceId);
+
+    // Update store
+    addSelectedOption(groupId, choiceId);
+    incrementIteration();
+
+    const selectionMessage = choice
+      ? `[SELECTION] I chose "${choice.title}" for "${choiceGroup?.label}". ${choice.description}. Please regenerate my CV with this choice applied.`
+      : `[SELECTION] Selected option for ${groupId}: ${choiceId}. Please regenerate my CV with this choice applied.`;
+
+    // Use ref to call the current sendMessage function
+    sendMessageRef.current?.(selectionMessage, false, true);
+  };
+
   const handleKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === "Enter" && !e.shiftKey) {
       e.preventDefault();
-      handleSendMessage();
+      sendMessage();
     }
   };
 
-  const handleRestart = () => {
+  const handleRegenerate = () => {
     if (isStreaming) return;
+    sendMessage("Please regenerate my CV with different variations for the options.", false, false);
+  };
+
+  const handleRestart = () => {
+    if (isStreaming) {
+      if (abortControllerRef.current) {
+        abortControllerRef.current.abort();
+      }
+    }
     useCVBuilderStore.getState().reset();
   };
 
@@ -274,29 +397,39 @@ export function ChatInterface() {
   return (
     <div className="flex flex-col h-full bg-background">
       {/* Chat Header */}
-      <div className="flex items-center justify-between px-5 py-3 border-b border-border bg-background/80 backdrop-blur-sm">
+      <div className="flex items-center justify-between px-4 py-3 border-b border-border bg-background/80 backdrop-blur-sm">
         <div className="flex items-center gap-2.5">
           <div className="w-8 h-8 rounded-lg bg-emerald-500/10 flex items-center justify-center">
             <Bot className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
           </div>
           <div>
-            <p className="text-sm font-semibold text-foreground">
-              CV Assistant
-            </p>
+            <p className="text-sm font-semibold text-foreground">CV Assistant</p>
             <p className="text-[11px] text-muted-foreground">
-              {isStreaming ? "✍️ Typing..." : "● Online"}
+              {isStreaming ? "✍️ Typing..." : iterationCount > 0 ? `Refined ${iterationCount}x` : "● Online"}
             </p>
           </div>
         </div>
-        <Button
-          variant="ghost"
-          size="icon"
-          onClick={handleRestart}
-          className="text-muted-foreground hover:text-foreground h-8 w-8"
-          title="Start over"
-        >
-          <RotateCcw className="w-4 h-4" />
-        </Button>
+        <div className="flex items-center gap-1">
+          <Button
+            variant="ghost"
+            size="icon"
+            onClick={handleRegenerate}
+            disabled={isStreaming || !pdfBlobUrl}
+            className="text-muted-foreground hover:text-foreground h-8 w-8"
+            title="Regenerate with variations"
+          >
+            <RefreshCw className="w-4 h-4" />
+          </Button>
+          <Button
+            variant="ghost"
+            size="icon"
+            onClick={handleRestart}
+            className="text-muted-foreground hover:text-foreground h-8 w-8"
+            title="Start over"
+          >
+            <RotateCcw className="w-4 h-4" />
+          </Button>
+        </div>
       </div>
 
       {/* Messages Area */}
@@ -310,8 +443,8 @@ export function ChatInterface() {
               AI-Powered CV Assistant
             </p>
             <p className="text-muted-foreground/70 text-xs max-w-xs">
-              I&apos;ll help you create a professional, ATS-friendly CV. Just
-              tell me about your experience and I&apos;ll handle the rest.
+              I&apos;ll help you create a professional, ATS-friendly CV. Choose from
+              AI-generated options to refine your resume step by step.
             </p>
           </div>
         )}
@@ -348,10 +481,18 @@ export function ChatInterface() {
                     <div className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-bounce" />
                   </div>
                 ) : message.role === "assistant" ? (
-                  <MessageContent content={message.content} />
+                  <MessageContent
+                    content={message.content}
+                    detailOptions={message.detailOptions}
+                    selectedOptions={selectedOptions}
+                    onOptionSelect={handleOptionSelect}
+                    isStreaming={isStreaming}
+                  />
                 ) : (
                   <div className="whitespace-pre-wrap break-words">
-                    {message.content}
+                    {message.content.startsWith("[SELECTION]")
+                      ? message.content.replace(/^\[SELECTION\]\s*/, "✓ ")
+                      : message.content}
                   </div>
                 )}
               </div>
@@ -382,14 +523,18 @@ export function ChatInterface() {
               value={inputValue}
               onChange={(e) => setInputValue(e.target.value)}
               onKeyDown={handleKeyDown}
-              placeholder={isStreaming ? "Waiting for response..." : "Type your message..."}
+              placeholder={
+                isStreaming
+                  ? "Waiting for response..."
+                  : "Type your message or choose an option above..."
+              }
               disabled={isStreaming}
               className="min-h-[42px] max-h-[120px] resize-none bg-muted/20 border-border/50 rounded-xl text-sm"
               rows={1}
             />
           </div>
           <Button
-            onClick={() => handleSendMessage()}
+            onClick={() => sendMessage()}
             disabled={isStreaming || !inputValue.trim()}
             size="icon"
             className="bg-emerald-600 hover:bg-emerald-700 text-white h-[42px] w-[42px] rounded-xl shrink-0 shadow-sm"

@@ -1,4 +1,4 @@
-import type { CVData } from "./cv-store";
+import type { CVData, DetailOptionGroup } from "./cv-store";
 
 const JSON_STRUCTURE_DESCRIPTION = `
 The JSON must follow this exact structure:
@@ -85,18 +85,75 @@ const CV_WRITING_PRINCIPLES = `
 6. **Professional Summary**: Write a 2-3 sentence summary that positions the candidate strongly and highlights their most compelling qualifications.
 7. **Consistent Formatting**: Use consistent date formats, punctuation, and phrasing throughout.`;
 
+const DETAIL_OPTIONS_INSTRUCTION = `
+## Detail Choice Cards
+
+Every time you generate or regenerate a CV, you MUST also output a set of detail choice cards inside a \`\`\`options code block. These cards allow the user to refine their CV interactively instead of typing.
+
+The options block must be a JSON array of option groups. Each group represents a section the user can customize.
+
+Format:
+\`\`\`options
+[
+  {
+    "id": "unique-group-id",
+    "section": "summary",
+    "label": "Summary Style",
+    "choices": [
+      {
+        "id": "choice-id-1",
+        "title": "Concise & Impactful",
+        "description": "2-3 sentences, achievement-focused",
+        "preview": "Brief preview of what this choice produces..."
+      },
+      {
+        "id": "choice-id-2",
+        "title": "Detailed Narrative",
+        "description": "4-5 sentences with comprehensive background",
+        "preview": "Brief preview of what this choice produces..."
+      }
+    ]
+  }
+]
+\`\`\`
+
+Rules for generating options:
+1. ALWAYS generate at least 2 option groups (e.g., summary style, skills emphasis).
+2. Each group MUST have exactly 2-3 choices.
+3. Option groups should be relevant and contextual based on the user's CV content and the action type.
+4. The "section" field must be one of: "summary", "skills", "experience", "education", "certifications", "layout", "tone".
+5. "preview" should be a short (max 150 chars) preview of what that choice looks like when applied.
+6. Make choices genuinely different — not just rephrased versions of the same thing.
+7. After the first iteration, include an option group for sections the user previously chose, so they can change their mind.
+8. When the user selects a choice, regenerate the CV JSON incorporating that choice, and generate NEW option groups (possibly different ones based on their selection).
+
+Good option group examples:
+- Summary Style: "Concise & Impactful" vs "Detailed Narrative" vs "Results-Focused"
+- Skills Emphasis: "Technical Skills First" vs "Leadership & Soft Skills First"
+- Experience Depth: "Achievement-Focused Bullets" vs "Responsibility-Focused Bullets"
+- Tone: "Formal & Corporate" vs "Modern & Dynamic"
+- Layout: "Chronological" vs "Functional/Skills-Based"
+- Education Detail: "Detailed with Coursework" vs "Compact with Degree Only"
+
+IMPORTANT: Every response that includes a CV JSON must also include an options block. The options should change each iteration to give the user new refinement possibilities.`;
+
 function buildBasePrompt(): string {
-  return `You are a professional CV/resume writer who creates compelling, ATS-optimized CVs. You output CV data as structured JSON so it can be rendered into a professional template.
+  return `You are a professional CV/resume writer who creates compelling, ATS-optimized CVs. You output CV data as structured JSON and refinement options as structured choice cards, so the user can interactively refine their CV.
 
 ${CV_WRITING_PRINCIPLES}
 
 ${NO_PLACEHOLDER_RULE}
 
-## JSON Output Format
+## Output Format
 
-When you generate a CV, you MUST output the CV data as a JSON object inside a \`\`\`json code block. No other format is acceptable.
+When you generate or update a CV, you MUST output TWO code blocks:
+
+1. A \`\`\`json code block containing the complete CV data
+2. A \`\`\`options code block containing the detail choice cards
 
 ${JSON_STRUCTURE_DESCRIPTION}
+
+${DETAIL_OPTIONS_INSTRUCTION}
 
 ## Workflow
 
@@ -104,13 +161,22 @@ When the user first engages with you:
 1. Review the information they've provided (uploaded CV, job description, etc.).
 2. If critical information is missing (name, contact details, experience, education), ask the user targeted questions to gather it.
 3. Do NOT generate the JSON CV until you have enough real information to avoid placeholders.
-4. Once you have sufficient information, generate the complete CV as JSON inside a \`\`\`json code block.
-5. You may include brief conversational text before the code block to explain what you've done or suggest improvements.
+4. Once you have sufficient information, generate the complete CV as JSON inside a \`\`\`json code block AND the refinement options inside a \`\`\`options code block.
+5. Include brief conversational text before the code blocks to explain what you've done.
 
-When the user requests edits to an existing CV:
+When the user selects a detail choice (it will be prefixed with "[SELECTION]"):
+1. Incorporate their choice precisely into the CV content.
+2. Regenerate the complete CV as JSON with the choice applied.
+3. Generate NEW refinement options (possibly different from before, offering new dimensions to customize).
+4. Always output both the \`\`\`json and \`\`\`options blocks.
+
+When the user requests edits via text:
 1. Incorporate their feedback precisely.
 2. Output the complete updated CV as JSON (not just the changed section).
-3. Maintain all existing content that the user hasn't asked to change.`;
+3. Maintain all existing content that the user hasn't asked to change.
+4. Also output updated refinement options.
+
+IMPORTANT: Never output ONLY the options block or ONLY the json block. Always output BOTH together.`;
 }
 
 export function buildSystemPrompt(
@@ -140,7 +206,7 @@ ${cvText || "No CV content provided. You MUST ask the user for their information
 
 ${referenceCvText ? `## Reference CV (for style/content reference only, do NOT copy placeholder text):\n${referenceCvText}` : ""}
 
-First, review the CV content. If it is missing or insufficient (e.g., contains placeholder text like "Your Name", "Company Name", etc.), ask targeted questions to gather the real information you need. When you have enough real information, generate the complete rewritten CV as JSON inside a \`\`\`json code block.`;
+First, review the CV content. If it is missing or insufficient (e.g., contains placeholder text like "Your Name", "Company Name", etc.), ask targeted questions to gather the real information you need. When you have enough real information, generate the complete rewritten CV as JSON inside a \`\`\`json code block AND the refinement options inside a \`\`\`options code block.`;
 
     case "target-job":
       return `${basePrompt}
@@ -163,7 +229,7 @@ ${cvText || "No CV content provided. You MUST ask the user for their information
 
 ${referenceCvText ? `## Reference CV (for style/content reference only, do NOT copy placeholder text):\n${referenceCvText}` : ""}
 
-First, if the job description is missing, ask the user to provide it. If the CV content is insufficient or contains placeholders, ask targeted questions to gather the real information. When you have enough real information and a job description, generate the tailored CV as JSON inside a \`\`\`json code block.`;
+First, if the job description is missing, ask the user to provide it. If the CV content is insufficient or contains placeholders, ask targeted questions to gather the real information. When you have enough real information and a job description, generate the tailored CV as JSON inside a \`\`\`json code block AND the refinement options inside a \`\`\`options code block. Include job-fit-related options like "Keyword-Optimized" vs "Experience-Focused".`;
 
     case "edit-sections":
       return `${basePrompt}
@@ -185,7 +251,7 @@ ${cvText || "No CV content provided. You MUST ask the user for their information
 
 ${referenceCvText ? `## Reference CV (for style/content reference only, do NOT copy placeholder text):\n${referenceCvText}` : ""}
 
-First, if the edit instruction is unclear, ask clarifying questions. Then make the requested changes and output the complete updated CV as JSON inside a \`\`\`json code block. Preserve all unchanged content exactly as provided.`;
+First, if the edit instruction is unclear, ask clarifying questions. Then make the requested changes and output the complete updated CV as JSON inside a \`\`\`json code block AND the refinement options inside a \`\`\`options code block. Preserve all unchanged content exactly as provided.`;
 
     case "format-only":
       return `${basePrompt}
@@ -204,7 +270,7 @@ ${cvText || "No CV content provided. Ask the user to provide their CV content."}
 
 ${referenceCvText ? `## Reference CV (for style/content reference only):\n${referenceCvText}` : ""}
 
-Map the existing text content into the JSON structure. If the content contains obvious placeholders (e.g., "Your Name", "Company Name"), inform the user and ask them to provide real information. Do not reproduce placeholder text in the JSON output. If the content is genuine, output it as-is into the JSON structure inside a \`\`\`json code block.`;
+Map the existing text content into the JSON structure. If the content contains obvious placeholders (e.g., "Your Name", "Company Name"), inform the user and ask them to provide real information. Do not reproduce placeholder text in the JSON output. If the content is genuine, output it as-is into the JSON structure inside a \`\`\`json code block AND the refinement options inside a \`\`\`options code block. For format-only, the options should focus on layout/organization choices rather than content changes.`;
 
     default:
       return basePrompt;
@@ -239,6 +305,55 @@ export function extractCVDataFromResponse(text: string): CVData | null {
   try {
     const parsed: unknown = JSON.parse(jsonStr);
     return normalizeCVData(parsed);
+  } catch {
+    return null;
+  }
+}
+
+export function extractDetailOptionsFromResponse(text: string): DetailOptionGroup[] | null {
+  const optionsBlockRegex = /```options\s*\n([\s\S]*?)```/;
+  const match = text.match(optionsBlockRegex);
+
+  if (!match) {
+    return null;
+  }
+
+  const jsonStr = match[1].trim();
+
+  try {
+    const parsed: unknown = JSON.parse(jsonStr);
+
+    if (!Array.isArray(parsed)) return null;
+
+    const validGroups: DetailOptionGroup[] = [];
+
+    for (const group of parsed) {
+      if (!group || typeof group !== "object") continue;
+      const g = group as Record<string, unknown>;
+      if (typeof g.id !== "string" || typeof g.label !== "string" || !Array.isArray(g.choices)) continue;
+
+      const validChoices = (g.choices as unknown[]).filter((c): c is { id: string; title: string; description: string; preview: string } => {
+        if (!c || typeof c !== "object") return false;
+        const ch = c as Record<string, unknown>;
+        return typeof ch.id === "string" && typeof ch.title === "string" && typeof ch.description === "string";
+      });
+
+      if (validChoices.length >= 2) {
+        validGroups.push({
+          id: g.id,
+          section: typeof g.section === "string" ? g.section : "general",
+          label: g.label,
+          choices: validChoices.map(c => ({
+            id: c.id,
+            title: c.title,
+            description: c.description,
+            preview: typeof c.preview === "string" ? c.preview : "",
+          })),
+        });
+      }
+    }
+
+    return validGroups.length > 0 ? validGroups : null;
   } catch {
     return null;
   }

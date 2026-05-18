@@ -1,21 +1,27 @@
 "use client";
 
 import { useEffect, useState, useRef, useCallback } from "react";
-import { Download, FileText, Loader2, AlertCircle, Code } from "lucide-react";
+import { Download, FileText, Loader2, AlertCircle, Code, CheckCircle2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useCVBuilderStore } from "@/lib/cv-store";
 import { generatePDFFromCVData, compileCVToPDFUrl } from "@/lib/cv-pdf-generator";
 
 export function PDFPreview() {
-  const { currentCVData, pdfBlobUrl, setPdfBlobUrl } = useCVBuilderStore();
+  const { currentCVData, pdfBlobUrl, setPdfBlobUrl, iterationCount } = useCVBuilderStore();
   const [isCompiling, setIsCompiling] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [showCode, setShowCode] = useState(false);
+  const [hasDownloaded, setHasDownloaded] = useState(false);
   const compileTimeoutRef = useRef<NodeJS.Timeout | null>(null);
   const objectUrlRef = useRef<string | null>(null);
+  const lastCompiledHashRef = useRef<string>("");
 
   const compilePDF = useCallback(async () => {
     if (!currentCVData) return;
+
+    // Create a simple hash to avoid recompiling same data
+    const dataHash = JSON.stringify(currentCVData);
+    if (dataHash === lastCompiledHashRef.current && pdfBlobUrl) return;
 
     setIsCompiling(true);
     setError(null);
@@ -23,21 +29,23 @@ export function PDFPreview() {
     try {
       const url = await compileCVToPDFUrl(currentCVData);
       if (url) {
-        if (objectUrlRef.current) {
+        // Revoke previous URL
+        if (objectUrlRef.current && objectUrlRef.current !== url) {
           URL.revokeObjectURL(objectUrlRef.current);
         }
         objectUrlRef.current = url;
+        lastCompiledHashRef.current = dataHash;
         setPdfBlobUrl(url);
       } else {
         setError("Failed to generate PDF. The CV data may be incomplete.");
       }
     } catch (err) {
       console.error("Compilation error:", err);
-      setError("An error occurred during PDF generation.");
+      setError("An error occurred during PDF generation. Please try regenerating your CV.");
     } finally {
       setIsCompiling(false);
     }
-  }, [currentCVData, setPdfBlobUrl]);
+  }, [currentCVData, setPdfBlobUrl, pdfBlobUrl]);
 
   useEffect(() => {
     if (!currentCVData) return;
@@ -48,7 +56,7 @@ export function PDFPreview() {
 
     compileTimeoutRef.current = setTimeout(() => {
       compilePDF();
-    }, 500);
+    }, 600); // Slightly longer debounce for stability
 
     return () => {
       if (compileTimeoutRef.current) {
@@ -57,6 +65,7 @@ export function PDFPreview() {
     };
   }, [currentCVData, compilePDF]);
 
+  // Cleanup on unmount
   useEffect(() => {
     return () => {
       if (objectUrlRef.current) {
@@ -70,7 +79,9 @@ export function PDFPreview() {
 
     try {
       const doc = await generatePDFFromCVData(currentCVData);
-      doc.save("professional-cv.pdf");
+      doc.save(`${currentCVData.name ? currentCVData.name.replace(/\s+/g, "-").toLowerCase() : "professional"}-cv.pdf`);
+      setHasDownloaded(true);
+      setTimeout(() => setHasDownloaded(false), 3000);
     } catch (err) {
       console.error("Download error:", err);
     }
@@ -93,24 +104,27 @@ export function PDFPreview() {
       <div className="flex items-center justify-between px-4 py-3 border-b border-border">
         <div className="flex items-center gap-2">
           <FileText className="w-4 h-4 text-muted-foreground" />
-          <span className="text-sm font-medium text-foreground">
-            PDF Preview
-          </span>
+          <span className="text-sm font-medium text-foreground">PDF Preview</span>
           {isCompiling && (
             <div className="flex items-center gap-1.5 text-xs text-emerald-600 dark:text-emerald-400">
               <Loader2 className="w-3 h-3 animate-spin" />
-              Generating...
+              Updating...
             </div>
           )}
+          {iterationCount > 0 && !isCompiling && (
+            <span className="text-[10px] text-muted-foreground bg-muted px-1.5 py-0.5 rounded">
+              v{iterationCount + 1}
+            </span>
+          )}
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-1.5">
           <Button
             variant="ghost"
             size="sm"
             onClick={() => setShowCode(!showCode)}
-            className="h-8 text-xs text-muted-foreground hover:text-foreground"
+            className="h-7 text-xs text-muted-foreground hover:text-foreground px-2"
           >
-            <Code className="w-3.5 h-3.5 mr-1" />
+            <Code className="w-3 h-3 mr-1" />
             {showCode ? "Preview" : "Data"}
           </Button>
           <Button
@@ -118,7 +132,7 @@ export function PDFPreview() {
             size="sm"
             onClick={handleDownloadJSON}
             disabled={!currentCVData}
-            className="h-8 text-xs text-muted-foreground hover:text-foreground"
+            className="h-7 text-xs text-muted-foreground hover:text-foreground px-2"
           >
             JSON
           </Button>
@@ -126,10 +140,19 @@ export function PDFPreview() {
             size="sm"
             onClick={handleDownload}
             disabled={!currentCVData || isCompiling}
-            className="bg-emerald-600 hover:bg-emerald-700 text-white h-8 text-xs shadow-sm"
+            className="bg-emerald-600 hover:bg-emerald-700 text-white h-7 text-xs shadow-sm px-3"
           >
-            <Download className="w-3.5 h-3.5 mr-1" />
-            PDF
+            {hasDownloaded ? (
+              <>
+                <CheckCircle2 className="w-3 h-3 mr-1" />
+                Saved!
+              </>
+            ) : (
+              <>
+                <Download className="w-3 h-3 mr-1" />
+                PDF
+              </>
+            )}
           </Button>
         </div>
       </div>
@@ -145,8 +168,8 @@ export function PDFPreview() {
               No preview yet
             </p>
             <p className="text-muted-foreground/70 text-xs max-w-xs">
-              Your CV will appear here as the AI generates it. The preview
-              updates automatically.
+              Your CV will appear here as you interact with the AI. Choose
+              options to refine it step by step.
             </p>
           </div>
         ) : showCode ? (
@@ -164,9 +187,18 @@ export function PDFPreview() {
               Generation Error
             </p>
             <p className="text-muted-foreground text-xs max-w-xs">{error}</p>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={compilePDF}
+              className="mt-3 text-xs"
+            >
+              Retry
+            </Button>
           </div>
         ) : pdfBlobUrl ? (
           <iframe
+            key={pdfBlobUrl}
             src={pdfBlobUrl}
             className="w-full h-full border-0"
             title="CV Preview"

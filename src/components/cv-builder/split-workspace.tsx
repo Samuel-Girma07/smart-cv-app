@@ -2,7 +2,7 @@
 
 import { ChatInterface } from "./chat-interface";
 import { PDFPreview } from "./pdf-preview";
-import { ArrowLeft } from "lucide-react";
+import { ArrowLeft, Download } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useCVBuilderStore } from "@/lib/cv-store";
 import {
@@ -12,7 +12,7 @@ import {
 } from "@/components/ui/resizable";
 
 export function SplitWorkspace() {
-  const { setStage } = useCVBuilderStore();
+  const { setStage, currentCVData } = useCVBuilderStore();
 
   return (
     <div className="h-screen flex flex-col bg-background">
@@ -31,6 +31,15 @@ export function SplitWorkspace() {
         <span className="text-sm font-medium text-foreground">
           CV Workspace
         </span>
+        {currentCVData && (
+          <>
+            <div className="h-4 w-px bg-border ml-auto" />
+            <div className="flex items-center gap-1.5 text-xs text-emerald-600 dark:text-emerald-400">
+              <Download className="w-3 h-3" />
+              <span>Ready to download</span>
+            </div>
+          </>
+        )}
       </div>
 
       {/* Split Panels */}

@@ -104,6 +104,7 @@ export function ActionCards() {
     setJobDescription,
     editInstruction,
     setEditInstruction,
+    resetWorkspace,
   } = useCVBuilderStore();
   const [selectedCard, setSelectedCard] = useState<ActionType | null>(null);
   const [showInput, setShowInput] = useState(false);
@@ -114,15 +115,20 @@ export function ActionCards() {
     if (card.id === "target-job" || card.id === "edit-sections") {
       setShowInput(true);
     } else {
-      setActionType(card.id);
-      setStage("workspace");
+      proceedToWorkspace(card.id);
     }
+  };
+
+  const proceedToWorkspace = (actionType: ActionType) => {
+    // Reset workspace state for a fresh start
+    resetWorkspace();
+    setActionType(actionType);
+    setStage("workspace");
   };
 
   const handleProceed = () => {
     if (selectedCard) {
-      setActionType(selectedCard);
-      setStage("workspace");
+      proceedToWorkspace(selectedCard);
     }
   };
 
