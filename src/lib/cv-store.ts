@@ -18,6 +18,8 @@ export type CVTheme =
   | "coral"
   | "violet";
 
+export type CVSource = "upload" | "scratch";
+
 export interface ChatMessage {
   id: string;
   role: "user" | "assistant";
@@ -83,6 +85,9 @@ interface CVBuilderState {
   iterationCount: number;
   selectedTemplate: CVTemplate;
   selectedTheme: CVTheme;
+  cvSource: CVSource;
+  extractedCVData: CVData | null;
+  isExtractingCVData: boolean;
 
   setStage: (stage: AppStage) => void;
   setActionType: (type: ActionType) => void;
@@ -100,6 +105,9 @@ interface CVBuilderState {
   incrementIteration: () => void;
   setSelectedTemplate: (template: CVTemplate) => void;
   setSelectedTheme: (theme: CVTheme) => void;
+  setCvSource: (source: CVSource) => void;
+  setExtractedCVData: (data: CVData | null) => void;
+  setIsExtractingCVData: (extracting: boolean) => void;
   resetWorkspace: () => void;
   reset: () => void;
 }
@@ -113,6 +121,15 @@ const initialWorkspaceState = {
   iterationCount: 0,
 };
 
+// State that persists across workspace resets (template, theme, source, extracted data)
+const persistentState = {
+  selectedTemplate: "classic" as CVTemplate,
+  selectedTheme: "emerald" as CVTheme,
+  cvSource: "scratch" as CVSource,
+  extractedCVData: null as CVData | null,
+  isExtractingCVData: false,
+};
+
 const initialState = {
   stage: "dashboard" as AppStage,
   actionType: null as ActionType | null,
@@ -120,8 +137,7 @@ const initialState = {
   referenceCvText: "",
   jobDescription: "",
   editInstruction: "",
-  selectedTemplate: "classic" as CVTemplate,
-  selectedTheme: "emerald" as CVTheme,
+  ...persistentState,
   ...initialWorkspaceState,
 };
 
@@ -167,6 +183,9 @@ export const useCVBuilderStore = create<CVBuilderState>((set) => ({
     set((state) => ({ iterationCount: state.iterationCount + 1 })),
   setSelectedTemplate: (template) => set({ selectedTemplate: template }),
   setSelectedTheme: (theme) => set({ selectedTheme: theme }),
+  setCvSource: (source) => set({ cvSource: source }),
+  setExtractedCVData: (data) => set({ extractedCVData: data }),
+  setIsExtractingCVData: (extracting) => set({ isExtractingCVData: extracting }),
   resetWorkspace: () => set(initialWorkspaceState),
   reset: () => set(initialState),
 }));

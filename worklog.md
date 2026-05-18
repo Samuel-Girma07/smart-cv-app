@@ -87,3 +87,36 @@ Stage Summary:
 - Application is production-ready with no known crashes or errors
 - All user flows verified: upload, scratch, action selection, template/theme customization, detail entry, AI generation, chat refinement, PDF download, regeneration, navigation
 - Memory leaks fixed, performance optimized, error handling added throughout
+
+---
+Task ID: 4
+Agent: Main Agent
+Task: Implement smart CV upload workflow - AI extracts data from uploaded CV, pre-fills info cards, only asks for missing info
+
+Work Log:
+- Analyzed current workflow: uploaded CV text was extracted but users still had to manually fill ALL info cards
+- Created `/api/extract-cv-data/route.ts` - AI-powered endpoint using z-ai-web-dev-sdk to parse CV text into structured CVData
+- Created `/lib/cv-extract.ts` - normalizeExtractedCVData() and getMissingFields() utilities for data normalization and missing field detection
+- Updated cv-store.ts with new state: cvSource ('upload'|'scratch'), extractedCVData, isExtractingCVData, and their setters
+- Updated dashboard.tsx to set cvSource='upload' on CV upload and cvSource='scratch' on Build from Scratch
+- Updated action-cards.tsx to trigger AI extraction when reaching details step with uploaded CV
+- Completely rewrote info-input-cards.tsx with smart upload-aware behavior:
+  - Different header ("Review Your Details" vs "Fill in Your Details")
+  - Missing fields summary banner (amber alert listing what couldn't be found)
+  - Success banner when all fields extracted
+  - Section-level badges: "From CV" (green) or "Missing" (amber) per section
+  - Missing field inputs highlighted with amber borders
+  - Context-appropriate tips (e.g., "Your CV didn't include a summary" vs "Leave blank and AI will generate")
+- Fixed pre-existing bug: incrementIteration was used but not destructured in chat-interface.tsx
+- Fixed accessibility: added aria-labels to file upload inputs ("Upload your main CV" vs "Upload reference CV")
+- Fixed useCallback dependencies in dashboard.tsx
+- Proceed to workspace properly saves/restores cvSource and extractedCVData across workspace resets
+- Tested extraction API with sample CV text - correctly parses all fields and identifies missing ones
+- All lint checks pass, dev server compiles cleanly
+
+Stage Summary:
+- Upload workflow is now smart: AI extracts CV data → pre-fills info cards → only asks for missing information
+- Extraction API returns structured CVData with all fields parsed from uploaded CV
+- Visual indicators clearly show what was found vs what needs user input
+- Build from Scratch workflow remains unchanged (empty cards)
+- All state properly managed across workspace transitions

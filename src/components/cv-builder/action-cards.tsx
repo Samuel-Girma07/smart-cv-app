@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect, useCallback } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import {
   Wand2,
@@ -11,11 +11,13 @@ import {
   Send,
   ArrowRight,
   CheckCircle2,
+  Loader2,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { Input } from "@/components/ui/input";
 import { useCVBuilderStore, type ActionType, type CVData } from "@/lib/cv-store";
+import { normalizeExtractedCVData } from "@/lib/cv-extract";
 import { TemplatePicker, ThemePicker } from "./template-theme-picker";
 import { InfoInputCards } from "./info-input-cards";
 
@@ -117,11 +119,18 @@ export function ActionCards() {
     setSelectedTheme,
     setCvText,
     currentCVData,
+    cvSource,
+    cvText,
+    extractedCVData,
+    setExtractedCVData,
+    isExtractingCVData,
+    setIsExtractingCVData,
   } = useCVBuilderStore();
 
   const [selectedCard, setSelectedCard] = useState<ActionType | null>(null);
   const [step, setStep] = useState<SetupStep>("action");
   const [showInput, setShowInput] = useState(false);
+  const [extractionError, setExtractionError] = useState<string | null>(null);
 
   const handleCardSelect = (card: ActionCard) => {
     setSelectedCard(card.id);
@@ -141,14 +150,60 @@ export function ActionCards() {
     setStep("details");
   };
 
+  // Extract CV data when reaching details step with an uploaded CV
+  const extractCVData = useCallback(async () => {
+    // Only extract if user uploaded a CV and we haven't extracted yet
+    if (cvSource !== "upload" || !cvText || extractedCVData) return;
+
+    setIsExtractingCVData(true);
+    setExtractionError(null);
+
+    try {
+      const response = await fetch("/api/extract-cv-data", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ cvText }),
+      });
+
+      if (!response.ok) {
+        const errorData = await response.json().catch(() => ({ error: "Extraction failed" }));
+        throw new Error(errorData.error || "Extraction failed");
+      }
+
+      const result = await response.json();
+      if (result.data) {
+        const normalized = normalizeExtractedCVData(result.data);
+        setExtractedCVData(normalized);
+      } else {
+        throw new Error("No data returned from extraction");
+      }
+    } catch (error) {
+      console.error("CV extraction error:", error);
+      setExtractionError("Could not auto-extract your CV data. Please fill in the details manually.");
+      // Don't block the user - they can still fill in manually
+    } finally {
+      setIsExtractingCVData(false);
+    }
+  }, [cvSource, cvText, extractedCVData, setExtractedCVData, setIsExtractingCVData]);
+
+  useEffect(() => {
+    if (step === "details" && cvSource === "upload" && !extractedCVData && !isExtractingCVData) {
+      extractCVData();
+    }
+  }, [step, cvSource, extractedCVData, isExtractingCVData, extractCVData]);
+
   const proceedToWorkspace = (actionType: ActionType) => {
-    // Save template/theme before resetting workspace (read directly from store)
+    // Save template/theme/source before resetting workspace (read directly from store)
     const currentTemplate = useCVBuilderStore.getState().selectedTemplate;
     const currentTheme = useCVBuilderStore.getState().selectedTheme;
+    const currentSource = useCVBuilderStore.getState().cvSource;
+    const currentExtractedData = useCVBuilderStore.getState().extractedCVData;
     resetWorkspace();
-    // Restore template/theme using store directly (not from hook, to avoid stale closures)
+    // Restore persistent state using store directly (not from hook, to avoid stale closures)
     useCVBuilderStore.getState().setSelectedTemplate(currentTemplate);
     useCVBuilderStore.getState().setSelectedTheme(currentTheme);
+    useCVBuilderStore.getState().setCvSource(currentSource);
+    useCVBuilderStore.getState().setExtractedCVData(currentExtractedData);
     setActionType(actionType);
     setStage("workspace");
   };
@@ -200,6 +255,11 @@ export function ActionCards() {
       proceedToWorkspace(selectedCard);
     }
   };
+
+  // Determine which data to pass to info-input-cards
+  const infoCardsInitialData = cvSource === "upload" && extractedCVData
+    ? extractedCVData
+    : currentCVData;
 
   return (
     <div className="min-h-screen flex flex-col items-center justify-center px-4 py-12 bg-background">
@@ -452,10 +512,31 @@ export function ActionCards() {
             transition={{ duration: 0.3 }}
             className="w-full max-w-2xl"
           >
+            {/* Extraction loading state */}
+            {isExtractingCVData && (
+              <div className="flex items-center gap-3 p-4 mb-4 rounded-xl border border-emerald-500/30 bg-emerald-500/5">
+                <Loader2 className="w-5 h-5 text-emerald-500 animate-spin" />
+                <div>
+                  <p className="text-sm font-medium text-foreground">Reading your CV...</p>
+                  <p className="text-xs text-muted-foreground">Extracting your information from the uploaded CV so you don&apos;t have to re-enter it.</p>
+                </div>
+              </div>
+            )}
+
+            {/* Extraction error */}
+            {extractionError && !isExtractingCVData && (
+              <div className="flex items-center gap-3 p-4 mb-4 rounded-xl border border-amber-500/30 bg-amber-500/5">
+                <span className="text-amber-500 text-sm">⚠️</span>
+                <p className="text-xs text-amber-700 dark:text-amber-400">{extractionError}</p>
+              </div>
+            )}
+
             <InfoInputCards
               onSubmit={handleInfoSubmit}
               onCancel={() => setStep("customize")}
-              initialData={currentCVData}
+              initialData={infoCardsInitialData}
+              isFromUpload={cvSource === "upload"}
+              isExtracting={isExtractingCVData}
             />
           </motion.div>
         )}

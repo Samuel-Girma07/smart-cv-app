@@ -19,6 +19,9 @@ import {
   ChevronUp,
   Send,
   Sparkles,
+  AlertTriangle,
+  CheckCircle2,
+  Loader2,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -26,11 +29,14 @@ import { Textarea } from "@/components/ui/textarea";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import type { CVData } from "@/lib/cv-store";
+import { getMissingFields } from "@/lib/cv-extract";
 
 interface InfoInputCardsProps {
   onSubmit: (data: CVData) => void;
   onCancel: () => void;
   initialData?: CVData | null;
+  isFromUpload?: boolean;
+  isExtracting?: boolean;
 }
 
 // Individual input card sections
@@ -40,9 +46,10 @@ interface SectionProps {
   color: string;
   children: React.ReactNode;
   defaultOpen?: boolean;
+  badge?: React.ReactNode;
 }
 
-function SectionCard({ title, icon, color, children, defaultOpen = true }: SectionProps) {
+function SectionCard({ title, icon, color, children, defaultOpen = true, badge }: SectionProps) {
   const [isOpen, setIsOpen] = useState(defaultOpen);
 
   return (
@@ -55,6 +62,7 @@ function SectionCard({ title, icon, color, children, defaultOpen = true }: Secti
           {icon}
         </div>
         <span className="text-sm font-semibold text-foreground flex-1 text-left">{title}</span>
+        {badge}
         {isOpen ? (
           <ChevronUp className="w-4 h-4 text-muted-foreground" />
         ) : (
@@ -79,7 +87,27 @@ function SectionCard({ title, icon, color, children, defaultOpen = true }: Secti
   );
 }
 
-export function InfoInputCards({ onSubmit, onCancel, initialData }: InfoInputCardsProps) {
+// Badge for fields extracted from CV
+function ExtractedBadge() {
+  return (
+    <Badge variant="secondary" className="text-[10px] px-1.5 py-0 h-5 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20">
+      <CheckCircle2 className="w-2.5 h-2.5 mr-0.5" />
+      From CV
+    </Badge>
+  );
+}
+
+// Badge for missing fields that need attention
+function MissingBadge() {
+  return (
+    <Badge variant="secondary" className="text-[10px] px-1.5 py-0 h-5 bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/20">
+      <AlertTriangle className="w-2.5 h-2.5 mr-0.5" />
+      Missing
+    </Badge>
+  );
+}
+
+export function InfoInputCards({ onSubmit, onCancel, initialData, isFromUpload = false, isExtracting = false }: InfoInputCardsProps) {
   const [name, setName] = useState(initialData?.name || "");
   const [email, setEmail] = useState(initialData?.email || "");
   const [phone, setPhone] = useState(initialData?.phone || "");
@@ -110,6 +138,11 @@ export function InfoInputCards({ onSubmit, onCancel, initialData }: InfoInputCar
     ? initialData.certifications.map(c => ({ name: c.name, issuer: c.issuer || "", date: c.date || "" }))
     : []
   );
+
+  // Calculate which fields are missing when data comes from upload
+  const missingFields = isFromUpload && initialData ? getMissingFields(initialData) : {};
+
+  const hasMissingFields = isFromUpload && Object.values(missingFields).some(v => v === true);
 
   const addExperience = () => {
     setExperience([...experience, { title: "", company: "", dateRange: "", bullets: [""] }]);
@@ -213,6 +246,13 @@ export function InfoInputCards({ onSubmit, onCancel, initialData }: InfoInputCar
 
   const hasMinData = name.trim() || experience.some(e => e.title || e.company) || education.some(e => e.degree || e.school);
 
+  // Determine section badges
+  const personalMissing = missingFields.name || missingFields.email || missingFields.phone || missingFields.location;
+  const summaryMissing = missingFields.summary;
+  const experienceMissing = missingFields.experience;
+  const educationMissing = missingFields.education;
+  const skillsMissing = missingFields.skills;
+
   return (
     <div className="space-y-4">
       {/* Header */}
@@ -221,10 +261,43 @@ export function InfoInputCards({ onSubmit, onCancel, initialData }: InfoInputCar
           <Sparkles className="w-5 h-5 text-emerald-600 dark:text-emerald-400" />
         </div>
         <div>
-          <h3 className="text-lg font-bold text-foreground">Fill in Your Details</h3>
-          <p className="text-xs text-muted-foreground">Enter your information below. Leave fields blank if not applicable.</p>
+          <h3 className="text-lg font-bold text-foreground">
+            {isFromUpload ? "Review Your Details" : "Fill in Your Details"}
+          </h3>
+          <p className="text-xs text-muted-foreground">
+            {isFromUpload
+              ? hasMissingFields
+                ? "We extracted what we could from your CV. Please fill in the missing fields highlighted below."
+                : "We extracted your information from the uploaded CV. Review and edit as needed."
+              : "Enter your information below. Leave fields blank if not applicable."}
+          </p>
         </div>
       </div>
+
+      {/* Missing fields summary */}
+      {isFromUpload && hasMissingFields && (
+        <div className="flex items-start gap-2.5 p-3 rounded-xl border border-amber-500/30 bg-amber-500/5">
+          <AlertTriangle className="w-4 h-4 text-amber-500 shrink-0 mt-0.5" />
+          <div className="text-xs text-amber-700 dark:text-amber-400">
+            <span className="font-medium">Some info couldn&apos;t be found in your CV:</span>{" "}
+            {Object.entries(missingFields)
+              .filter(([, missing]) => missing)
+              .map(([field]) => field.charAt(0).toUpperCase() + field.slice(1))
+              .join(", ")}
+            <span className="text-amber-600/70 dark:text-amber-400/70"> — Please fill these in below.</span>
+          </div>
+        </div>
+      )}
+
+      {/* Extraction success notice */}
+      {isFromUpload && !hasMissingFields && !isExtracting && initialData && (
+        <div className="flex items-start gap-2.5 p-3 rounded-xl border border-emerald-500/30 bg-emerald-500/5">
+          <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0 mt-0.5" />
+          <div className="text-xs text-emerald-700 dark:text-emerald-400">
+            <span className="font-medium">All information extracted from your CV!</span> Review the details below and make any edits you want before generating.
+          </div>
+        </div>
+      )}
 
       {/* Personal Info */}
       <SectionCard
@@ -232,6 +305,7 @@ export function InfoInputCards({ onSubmit, onCancel, initialData }: InfoInputCar
         icon={<User className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />}
         color="bg-emerald-500/10"
         defaultOpen={true}
+        badge={isFromUpload ? (personalMissing ? <MissingBadge /> : <ExtractedBadge />) : undefined}
       >
         <div className="grid grid-cols-2 gap-3">
           <div className="col-span-2">
@@ -239,7 +313,7 @@ export function InfoInputCards({ onSubmit, onCancel, initialData }: InfoInputCar
               placeholder="Full Name *"
               value={name}
               onChange={(e) => setName(e.target.value)}
-              className="bg-muted/20"
+              className={`bg-muted/20 ${isFromUpload && missingFields.name ? "border-amber-500/50 focus:border-amber-500" : ""}`}
             />
           </div>
           <div className="flex items-center gap-2">
@@ -248,7 +322,7 @@ export function InfoInputCards({ onSubmit, onCancel, initialData }: InfoInputCar
               placeholder="Email"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
-              className="bg-muted/20"
+              className={`bg-muted/20 ${isFromUpload && missingFields.email ? "border-amber-500/50 focus:border-amber-500" : ""}`}
             />
           </div>
           <div className="flex items-center gap-2">
@@ -257,7 +331,7 @@ export function InfoInputCards({ onSubmit, onCancel, initialData }: InfoInputCar
               placeholder="Phone"
               value={phone}
               onChange={(e) => setPhone(e.target.value)}
-              className="bg-muted/20"
+              className={`bg-muted/20 ${isFromUpload && missingFields.phone ? "border-amber-500/50 focus:border-amber-500" : ""}`}
             />
           </div>
           <div className="flex items-center gap-2">
@@ -266,7 +340,7 @@ export function InfoInputCards({ onSubmit, onCancel, initialData }: InfoInputCar
               placeholder="Location"
               value={location}
               onChange={(e) => setLocation(e.target.value)}
-              className="bg-muted/20"
+              className={`bg-muted/20 ${isFromUpload && missingFields.location ? "border-amber-500/50 focus:border-amber-500" : ""}`}
             />
           </div>
           <div className="flex items-center gap-2">
@@ -296,16 +370,24 @@ export function InfoInputCards({ onSubmit, onCancel, initialData }: InfoInputCar
         icon={<FileText className="w-4 h-4 text-violet-600 dark:text-violet-400" />}
         color="bg-violet-500/10"
         defaultOpen={true}
+        badge={isFromUpload ? (summaryMissing ? <MissingBadge /> : <ExtractedBadge />) : undefined}
       >
         <Textarea
           placeholder="A brief professional summary highlighting your key qualifications and career goals..."
           value={summary}
           onChange={(e) => setSummary(e.target.value)}
-          className="min-h-[80px] bg-muted/20 resize-none"
+          className={`min-h-[80px] bg-muted/20 resize-none ${isFromUpload && missingFields.summary ? "border-amber-500/50 focus:border-amber-500" : ""}`}
         />
-        <p className="text-[10px] text-muted-foreground">
-          💡 Tip: Leave blank and the AI will generate one for you based on your experience.
-        </p>
+        {!isFromUpload && (
+          <p className="text-[10px] text-muted-foreground">
+            💡 Tip: Leave blank and the AI will generate one for you based on your experience.
+          </p>
+        )}
+        {isFromUpload && missingFields.summary && (
+          <p className="text-[10px] text-amber-600 dark:text-amber-400">
+            Your CV didn&apos;t include a summary. Add one or the AI will generate one for you.
+          </p>
+        )}
       </SectionCard>
 
       {/* Experience */}
@@ -314,6 +396,7 @@ export function InfoInputCards({ onSubmit, onCancel, initialData }: InfoInputCar
         icon={<Briefcase className="w-4 h-4 text-amber-600 dark:text-amber-400" />}
         color="bg-amber-500/10"
         defaultOpen={true}
+        badge={isFromUpload ? (experienceMissing ? <MissingBadge /> : <ExtractedBadge />) : undefined}
       >
         <div className="space-y-4">
           {experience.map((exp, idx) => (
@@ -398,7 +481,8 @@ export function InfoInputCards({ onSubmit, onCancel, initialData }: InfoInputCar
         title="Education"
         icon={<GraduationCap className="w-4 h-4 text-cyan-600 dark:text-cyan-400" />}
         color="bg-cyan-500/10"
-        defaultOpen={false}
+        defaultOpen={isFromUpload && !!initialData?.education?.length}
+        badge={isFromUpload ? (educationMissing ? <MissingBadge /> : <ExtractedBadge />) : undefined}
       >
         <div className="space-y-3">
           {education.map((edu, idx) => (
@@ -455,13 +539,14 @@ export function InfoInputCards({ onSubmit, onCancel, initialData }: InfoInputCar
         title="Skills"
         icon={<Award className="w-4 h-4 text-rose-600 dark:text-rose-400" />}
         color="bg-rose-500/10"
-        defaultOpen={false}
+        defaultOpen={isFromUpload && !!initialData?.skills?.length}
+        badge={isFromUpload ? (skillsMissing ? <MissingBadge /> : <ExtractedBadge />) : undefined}
       >
         <Textarea
           placeholder="Enter your skills separated by commas (e.g., Python, Project Management, Data Analysis, Leadership)"
           value={skills}
           onChange={(e) => setSkills(e.target.value)}
-          className="min-h-[60px] bg-muted/20 resize-none"
+          className={`min-h-[60px] bg-muted/20 resize-none ${isFromUpload && missingFields.skills ? "border-amber-500/50 focus:border-amber-500" : ""}`}
         />
         {skills && (
           <div className="flex flex-wrap gap-1.5 mt-2">
@@ -479,7 +564,8 @@ export function InfoInputCards({ onSubmit, onCancel, initialData }: InfoInputCar
         title="Certifications"
         icon={<Award className="w-4 h-4 text-orange-600 dark:text-orange-400" />}
         color="bg-orange-500/10"
-        defaultOpen={false}
+        defaultOpen={isFromUpload && !!initialData?.certifications?.length}
+        badge={isFromUpload && initialData?.certifications?.length ? <ExtractedBadge /> : undefined}
       >
         <div className="space-y-3">
           {certifications.map((cert, idx) => (
@@ -529,11 +615,20 @@ export function InfoInputCards({ onSubmit, onCancel, initialData }: InfoInputCar
         </Button>
         <Button
           onClick={handleSubmit}
-          disabled={!hasMinData}
+          disabled={!hasMinData || isExtracting}
           className="bg-emerald-600 hover:bg-emerald-700 text-white px-6 shadow-lg shadow-emerald-500/20"
         >
-          <Send className="w-4 h-4 mr-2" />
-          Submit & Generate CV
+          {isExtracting ? (
+            <>
+              <Loader2 className="w-4 h-4 mr-2 animate-spin" />
+              Extracting...
+            </>
+          ) : (
+            <>
+              <Send className="w-4 h-4 mr-2" />
+              Submit & Generate CV
+            </>
+          )}
         </Button>
       </div>
     </div>

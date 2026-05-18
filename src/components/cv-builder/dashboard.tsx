@@ -16,7 +16,7 @@ import { useCVBuilderStore } from "@/lib/cv-store";
 import { extractTextFromPDF } from "@/lib/pdf-parser";
 
 export function Dashboard() {
-  const { setCvText, setReferenceCvText, setStage } = useCVBuilderStore();
+  const { setCvText, setReferenceCvText, setStage, setCvSource, setExtractedCVData } = useCVBuilderStore();
   const [isUploading, setIsUploading] = useState(false);
   const [isRefUploading, setIsRefUploading] = useState(false);
   const [uploadedFileName, setUploadedFileName] = useState<string | null>(null);
@@ -39,6 +39,8 @@ export function Dashboard() {
       try {
         const text = await extractTextFromPDF(file);
         setCvText(text);
+        setCvSource("upload");
+        setExtractedCVData(null); // Will be extracted when reaching details step
         setUploadedFileName(file.name);
       } catch (error) {
         console.error("PDF extraction error:", error);
@@ -49,7 +51,7 @@ export function Dashboard() {
         setIsUploading(false);
       }
     },
-    [setCvText]
+    [setCvText, setCvSource, setExtractedCVData]
   );
 
   const handleRefFileUpload = useCallback(
@@ -145,6 +147,7 @@ export function Dashboard() {
             type="file"
             accept=".pdf"
             className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
+            aria-label="Upload your main CV"
             onChange={(e) => {
               const file = e.target.files?.[0];
               if (file) handleFileUpload(file);
@@ -188,6 +191,8 @@ export function Dashboard() {
           onClick={() => {
             // BUG-16: Clear uploaded file state when building from scratch
             setCvText("");
+            setCvSource("scratch");
+            setExtractedCVData(null);
             setUploadedFileName(null);
             setUploadError(null);
             setStage("actions");
@@ -244,6 +249,7 @@ export function Dashboard() {
               type="file"
               accept=".pdf"
               className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
+              aria-label="Upload reference CV (optional)"
               onChange={(e) => {
                 const file = e.target.files?.[0];
                 if (file) handleRefFileUpload(file);

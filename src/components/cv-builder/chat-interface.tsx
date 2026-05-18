@@ -159,6 +159,7 @@ export function ChatInterface() {
     setCurrentCVData,
     selectedOptions,
     addSelectedOption,
+    incrementIteration,
     iterationCount,
     pdfBlobUrl,
     selectedTemplate,
